@@ -42,18 +42,20 @@ world_file="$PX4_GZ_WORLDS/$SIM_WORLD.sdf"
 if [[ ! -f "$world_file" ]]; then
   world_file="$PX4_DIR/Tools/simulation/gz/worlds/$SIM_WORLD.sdf"
 fi
-setsid gz sim -r -s "$world_file" > "$RUN_LOG_DIR/gazebo.log" 2>&1 &
-pids+=("$!")
-required_pids+=("$!")
-if [[ "${HEADLESS:-}" != 1 ]]; then
-  setsid gz sim -g > "$RUN_LOG_DIR/gazebo_gui.log" 2>&1 &
+if [[ "${EXTERNAL_GAZEBO:-0}" != 1 ]]; then
+  setsid gz sim -r -s "$world_file" > "$RUN_LOG_DIR/gazebo.log" 2>&1 &
   pids+=("$!")
+  required_pids+=("$!")
+  if [[ "${HEADLESS:-}" != 1 ]]; then
+    setsid gz sim -g > "$RUN_LOG_DIR/gazebo_gui.log" 2>&1 &
+    pids+=("$!")
+  fi
 fi
 # Keep parameters/logs outside the user's PX4 rootfs.
 export PX4_RUN_DIR="$RUN_LOG_DIR/px4-rootfs"
 mkdir -p "$PX4_RUN_DIR"
 setsid env PX4_GZ_STANDALONE=1 PX4_SYS_AUTOSTART=4014 PX4_SIM_MODEL=gz_x500_mono_cam_down \
-  GZ_IP=127.0.0.1 PX4_GZ_WORLD="$SIM_WORLD" \
+  GZ_IP="${GZ_IP:-127.0.0.1}" PX4_GZ_WORLD="$SIM_WORLD" \
   PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-$default_spawn_pose}" \
   "$PX4_DIR/build/px4_sitl_default/bin/px4" -d \
   "$PX4_DIR/build/px4_sitl_default/etc" -w "$PX4_RUN_DIR" > "$RUN_LOG_DIR/px4.log" 2>&1 &
@@ -70,6 +72,13 @@ done
 if ! grep -q 'Startup script returned successfully' "$RUN_LOG_DIR/px4.log"; then
   echo "PX4 startup timed out. Check $RUN_LOG_DIR/px4.log." >&2
   exit 1
+fi
+# Docker Desktop's host networking can lose replies to connected UDP loopback
+# sockets. Keep PX4/Agent traffic on the Linux address when supplied by bringup.
+if [[ -n "${PX4_DDS_AGENT_IP:-}" ]]; then
+  "$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" stop
+  "$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" start \
+    -t udp -h "$PX4_DDS_AGENT_IP" -p "${PX4_DDS_AGENT_PORT:-8888}"
 fi
 setsid ros2 launch pl_bringup "${BRINGUP_LAUNCH:-sim.launch.py}" config:="${BRINGUP_CONFIG:-$PRECISION_ROOT/install/pl_bringup/share/pl_bringup/config/sim.yaml}" world:="$SIM_WORLD" "$@" > "$RUN_LOG_DIR"/ros.log 2>&1 &
 pids+=("$!")
