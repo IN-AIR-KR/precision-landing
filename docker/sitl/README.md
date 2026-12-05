@@ -45,7 +45,7 @@ ROS 및 PX4 빌드는 Docker의 `pl-sitl-*` 볼륨에 보관한다. 소스와 `.
 ./docker/sitl/container.sh run
 
 # Docker: 정지 타겟, 자동 이륙 → 정밀착륙 → 착지 및 자동 디스암 확인
-./docker/sitl/container.sh test --speed 0 --output .run/docker-stationary-flight.jsonl
+./docker/sitl/container.sh test --speed 0 --takeoff-altitude 15 --require-marker-handover --output .run/docker-stationary-flight.jsonl
 ```
 
 통신이 확인되기 전에는 비행 시험을 진행하지 않는다. `--network host`를 지정하는 것과
@@ -65,9 +65,38 @@ Transport의 TCP 연결로 직접 전송된다. PX4와 DDS Agent 사이의 UDP�
 ./docker/sitl/container.sh test --speed 0.3 --output .run/docker-moving-flight.jsonl
 ```
 
+15 m에서 하강 1 m/s, 타겟 10 km/h 조건을 시험하려면 `sim.yaml`의
+`control.approach.descent_speed_mps: 1.0`을 확인하고 다음 명령을 사용한다.
+PX4 착륙 감지는 지면 기준 수평 속도를 사용하므로 이번 SITL 인스턴스의
+`LNDMC_XY_VEL_MAX`를 타겟 속도보다 높게 설정해야 한다. 아래 6 m/s는
+저장소의 기존 이동 착륙 시험값이며 실기체 설정을 변경하지 않는다.
+
+```bash
+docker exec precision-landing-sitl bash -lc '"$PX4_DIR/build/px4_sitl_default/bin/px4-param" set LNDMC_XY_VEL_MAX 6.0'
+./docker/sitl/container.sh test --speed 2.7777777778 --takeoff-altitude 15 \
+  --rear-approach-distance 15 \
+  --require-marker-handover --require-pad-landing \
+  --output .run/docker-moving-10kmh-flight.jsonl
+```
+
+`--rear-approach-distance 15`는 이륙 전에 타겟을 드론 뒤쪽 15 m에 배치하고,
+드론이 15 m에 올라 정밀착륙 모드를 활성화한 뒤 타겟을 +X 방향으로 움직인다.
+드론은 월드 +X를 향해 시작해야 한다. 실제 상대 위치와 고도를 확인하며,
+마커가 아직 화각 밖이어도 이동을 시작해 IDLE에서 진입·검출을 기다릴 수 있다.
+이 옵션을 생략하면 기존처럼 타겟이 가까운 초기 위치에서 출발한다.
+
+`--require-pad-landing`는 착지 판정 시 시뮬레이터의 실제 기체·타겟 위치를
+비교해 중심 오차가 각 수평 축에서 0.5 m 미만인지, 실제 패드 속도가
+명령 속도의 10% 또는 0.1 m/s 이내인지 확인한다.
+
 로그는 `.run/{mac-gazebo,px4,ros}.log`, `.run/discovery-{mac,docker}.log` 및 `flight_logs/`에 저장된다.
 Gazebo 안의 선택적인 3D 디버그 마커는 기본 비활성화한다. ROS HUD와 비행 기록은 활성화된다.
 테스트 성공 기준은 스크립트의 `PASS: landing and automatic disarm`이다.
+`--require-marker-handover`는 두 ID 동시 검출, 0과 1 사이의 가중치,
+작은 마커 사용, 승인 전 작은 마커 입력 0회, 제어기의 `FINISHED`까지 추가 확인한다.
+`--takeoff-altitude 15`는 PX4의 이륙 목표를 15 m로 설정하고, 로컬 고도 상승량이
+목표의 0.1 m 이내이며 수직 속도가 0.3 m/s 미만일 때 정밀착륙을 시작한다.
+마커는 큰 ID 35(90 cm)와 작은 ID 228(10 cm), 딕셔너리 `DICT_7X7_250`이다.
 명령만 전송되거나 모드만 등록된 것은 착륙 성공으로 취급하지 않는다.
 
 종료할 때 실행 터미널의 Ctrl+C로 각 프로세스를 끝내고
