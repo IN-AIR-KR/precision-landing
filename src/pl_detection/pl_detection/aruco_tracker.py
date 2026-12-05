@@ -61,58 +61,148 @@ class Detector:
             raise ValueError('marker_size must be finite and positive')
         self.marker_id, self.marker_size = marker_id, marker_size
         aruco = cv2.aruco
-        marker_dictionary = aruco.getPredefinedDictionary(dictionary)
+        full_dictionary = aruco.getPredefinedDictionary(dictionary)
+        if not 0 <= marker_id < len(full_dictionary.bytesList):
+            raise ValueError('marker_id is outside the selected dictionary')
+        # OpenCV 4.10 skips parent candidates after identifying an inner marker.
+        # Restrict each pass to one ID so an inner ID cannot suppress the outer ID.
+        marker_dictionary = aruco.Dictionary(
+            full_dictionary.bytesList[marker_id:marker_id + 1].copy(),
+            full_dictionary.markerSize, full_dictionary.maxCorrectionBits)
+        parameters = aruco.DetectorParameters() if hasattr(aruco, 'DetectorParameters') else aruco.DetectorParameters_create()
+        parameters.cornerRefinementMethod = aruco.CORNER_REFINE_SUBPIX
         if hasattr(aruco, 'ArucoDetector'):
-            detector = aruco.ArucoDetector(marker_dictionary, aruco.DetectorParameters())
+            detector = aruco.ArucoDetector(marker_dictionary, parameters)
             self.detect_markers = detector.detectMarkers
         else:
-            parameters = aruco.DetectorParameters_create()
             self.detect_markers = lambda image: aruco.detectMarkers(
                 image, marker_dictionary, parameters=parameters)
         h = np.float32(marker_size / 2)
         self.objects = np.array([[-h, h, 0], [h, h, 0], [h, -h, 0], [-h, -h, 0]], np.float32)
 
-    def process(self, image, camera, distortion, draw=True):
+    def annotate(self, image):
+        stroke = max(3, round(image.shape[1] / 256))
+        for corner in self.corners:
+            points = np.rint(corner.reshape(4, 2)).astype(np.int32)
+            cv2.polylines(image, [points], True, (0, 255, 0), stroke, cv2.LINE_AA)
+            origin = tuple(points[0] + [0, -12])
+            label = f'ID {self.marker_id}'
+            cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX, .8, (0, 0, 0), 4, cv2.LINE_AA)
+            cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX, .8, (0, 255, 0), 2, cv2.LINE_AA)
+            center = tuple(np.rint(corner.reshape(4, 2).mean(axis=0)).astype(int))
+            origin = (image.shape[1] // 2, image.shape[0] // 2)
+            if center != origin:
+                cv2.arrowedLine(image, origin, center, (0, 255, 255), stroke + 1, cv2.LINE_AA, tipLength=.15)
+
+    def process(self, image, camera, distortion, draw=True, timestamp=None):
         corners, ids, _ = self.detect_markers(image)
-        self.detected = ids is not None and self.marker_id in ids.flatten()
+        # The one-entry dictionary returns local ID 0; expose the physical ID.
+        self.corners = corners if ids is not None else []
+        self.detected = ids is not None
+        self.detected_ids = [self.marker_id] if self.detected else []
         if draw:
-            if ids is not None:
-                stroke = max(3, round(image.shape[1] / 256))
-                for corner, marker_id in zip(corners, ids.flatten()):
-                    points = np.rint(corner.reshape(4, 2)).astype(np.int32)
-                    cv2.polylines(image, [points], True, (0, 255, 0), stroke, cv2.LINE_AA)
-                    label = f'ID {marker_id}'
-                    origin = tuple(points[0] + [0, -12])
-                    cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX,
-                                .8, (0, 0, 0), 4, cv2.LINE_AA)
-                    cv2.putText(image, label, origin, cv2.FONT_HERSHEY_SIMPLEX,
-                                .8, (0, 255, 0), 2, cv2.LINE_AA)
-                    if marker_id == self.marker_id:
-                        # Use corners from this exact frame, never a later pose/status sample.
-                        center = tuple(np.rint(corner.reshape(4, 2).mean(axis=0)).astype(int))
-                        origin = (image.shape[1] // 2, image.shape[0] // 2)
-                        if center != origin:
-                            cv2.arrowedLine(image, origin, center, (0, 255, 255),
-                                            stroke + 1, cv2.LINE_AA, tipLength=.15)
+            self.annotate(image)
         if camera is None or distortion is None or not distortion.size or ids is None:
             return None
-        for corner, marker_id in zip(corners, ids.flatten()):
-            if marker_id != self.marker_id:
-                continue
+        for corner in corners:
             undistorted = cv2.undistortPoints(corner, camera, distortion, P=camera)
             ok, rvec, tvec = cv2.solvePnP(self.objects, undistorted, camera, None,
                                         flags=cv2.SOLVEPNP_ITERATIVE)
             if not ok:
                 return None
             position = tvec.flatten()
-            return position, quaternion_xyzw(cv2.Rodrigues(rvec)[0])
+            quaternion = quaternion_xyzw(cv2.Rodrigues(rvec)[0])
+            if np.isfinite(position).all() and np.isfinite(quaternion).all() and position[2] > 0:
+                return position, quaternion
         return None
+
+
+class MarkerBlend:
+    """Blend same-frame poses of concentric, equally oriented markers; no filter."""
+    def __init__(self, duration=0.5, confirm_s=0.3):
+        if not math.isfinite(duration) or duration <= 0 or not math.isfinite(confirm_s) or confirm_s <= 0:
+            raise ValueError('blend_duration_s and small_marker_confirm_s must be positive')
+        self.duration, self.confirm_s = duration, confirm_s
+        self.alpha = 0.0
+        self.source = 'none'
+        self.last_stamp = None
+        self.small_since = None
+        self.small_approved = False
+
+    def update(self, large, small, timestamp):
+        dt = 0.0 if self.last_stamp is None else timestamp - self.last_stamp
+        if self.last_stamp is None or not 0 < dt <= .2:
+            self.small_since = None
+            self.small_approved = False
+            self.alpha = 0.0
+            dt = 0.0
+        self.last_stamp = timestamp
+        was_approved = self.small_approved
+        if small is None:
+            self.small_since = None
+            self.small_approved = False
+            self.alpha = 0.0
+        else:
+            if self.small_since is None:
+                self.small_since = timestamp
+            self.small_approved = timestamp - self.small_since >= self.confirm_s - 1e-9
+        if not self.small_approved:
+            # An unapproved inner marker must never bypass the confirmation gate,
+            # even when the large marker has left the image. Publish no valid pose
+            # in that case; the existing controller KF keeps predicting.
+            self.source = 'large' if large is not None else 'pending' if small is not None else 'none'
+            return large
+        if large is None:
+            self.alpha = 1.0
+            self.source = 'small'
+            return small
+        if was_approved:
+            self.alpha = min(1.0, self.alpha + dt / self.duration)
+        self.source = 'small' if self.alpha >= 1 else 'blend' if self.alpha > 0 else 'large'
+        p_large, q_large = large
+        p_small, q_small = small
+        # q and -q describe the same attitude. Choose the shortest hemisphere
+        # before normalized interpolation to avoid cancellation.
+        if np.dot(q_large, q_small) < 0:
+            q_small = -q_small
+        quaternion = (1 - self.alpha) * q_large + self.alpha * q_small
+        quaternion /= np.linalg.norm(quaternion)
+        return (1 - self.alpha) * p_large + self.alpha * p_small, quaternion
+
+
+class NestedDetector:
+    def __init__(self, dictionary, marker_id, marker_size, small_marker_id,
+                 small_marker_size, blend_duration_s=0.5, small_marker_confirm_s=0.3):
+        if marker_id == small_marker_id:
+            raise ValueError('Large and small marker IDs must differ')
+        if small_marker_size >= marker_size:
+            raise ValueError('small_marker_size must be smaller than marker_size')
+        self.large = Detector(dictionary, marker_id, marker_size)
+        self.small = Detector(dictionary, small_marker_id, small_marker_size)
+        self.blend = MarkerBlend(blend_duration_s, small_marker_confirm_s)
+        self.marker_id = marker_id
+
+    def process(self, image, camera, distortion, draw=True, timestamp=None):
+        # Both passes see the original frame, before either draws debug overlays.
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        large = self.large.process(gray, camera, distortion, draw=False)
+        small = self.small.process(gray, camera, distortion, draw=False)
+        self.detected_ids = self.large.detected_ids + self.small.detected_ids
+        self.detected = bool(self.detected_ids)
+        result = self.blend.update(large, small, time.monotonic() if timestamp is None else timestamp)
+        self.marker_id = self.small.marker_id if self.blend.alpha >= .5 else self.large.marker_id
+        if draw:
+            self.large.annotate(image)
+            self.small.annotate(image)
+        return result
 
 
 class ArucoTracker(Node):
     def __init__(self):
         super().__init__('aruco_tracker_node')
         defaults = {'aruco_id': 0, 'dictionary': 2, 'marker_size': 0.5,
+                    'small_marker_id': -1, 'small_marker_size': 0.1,
+                    'blend_duration_s': 0.5, 'small_marker_confirm_s': 0.3,
                     'optical_frame': 'camera_frame', 'input_transport': 'raw', 'debug_fps': 15.0, 'debug_max_width': 0, 'jpeg_quality': 80}
         values = {k: self.declare_parameter(k, v).value for k, v in defaults.items()}
         self.frame = values['optical_frame']
@@ -124,7 +214,10 @@ class ArucoTracker(Node):
         if self.debug_fps <= 0 or not 1 <= self.jpeg_quality <= 100:
             raise ValueError('debug_fps must be positive and jpeg_quality in [1,100]')
         self.last_debug = -math.inf
-        self.detector = Detector(values['dictionary'], values['aruco_id'], values['marker_size'])
+        detector_args = (values['dictionary'], values['aruco_id'], values['marker_size'])
+        self.detector = (NestedDetector(*detector_args, values['small_marker_id'], values['small_marker_size'],
+                                        values['blend_duration_s'], values['small_marker_confirm_s'])
+                         if values['small_marker_id'] >= 0 else Detector(*detector_args))
         self.camera = self.distortion = None
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                          durability=DurabilityPolicy.VOLATILE)
@@ -160,13 +253,19 @@ class ArucoTracker(Node):
             raw = self.image_pub.get_subscription_count() > 0
             compressed = self.compressed_pub.get_subscription_count() > 0
             draw = (raw or compressed) and now - self.last_debug >= 1 / self.debug_fps
-            result = self.detector.process(image, self.camera, self.distortion, draw=draw)
+            stamp_ns = msg.header.stamp.sec * 1000000000 + msg.header.stamp.nanosec
+            result = self.detector.process(image, self.camera, self.distortion, draw=draw,
+                                           timestamp=stamp_ns / 1e9)
             if result is not None and not all(np.isfinite(value).all() for value in result):
                 result = None
             if self.status_pub.get_subscription_count():
                 self.status_pub.publish(String(data=json.dumps({
-                    'stamp_ns': msg.header.stamp.sec * 1000000000 + msg.header.stamp.nanosec,
+                    'stamp_ns': stamp_ns,
                     'detected': bool(self.detector.detected), 'marker_id': self.detector.marker_id,
+                    'marker_ids': self.detector.detected_ids,
+                    'small_marker_weight': self.detector.blend.alpha if isinstance(self.detector, NestedDetector) else 0.,
+                    'small_marker_approved': self.detector.blend.small_approved if isinstance(self.detector, NestedDetector) else False,
+                    'marker_source': self.detector.blend.source if isinstance(self.detector, NestedDetector) else 'large',
                     'pose_valid': result is not None,
                     'position_m': result[0].tolist() if result is not None else None,
                     'distance_m': float(np.linalg.norm(result[0])) if result is not None else None})))
