@@ -126,6 +126,10 @@ def render(image, state, max_width=0):
     text(voltage + '     ' + percent, w//2, h-margin, .95, align='center')
 
     detection = current('detection')
+    marker = detection.get('marker_source', '--').upper() if detection else '--'
+    if marker == 'BLEND':
+        marker = f'BLEND({detection["small_marker_weight"]:.2f})'
+    text(f'Marker: {marker}', margin, h-margin, .8)
     relative = detection.get('body_position_m') if detection else None
     if relative is None:
         text('TARGET FRD: --', w-margin, h-margin, .8, align='right')
