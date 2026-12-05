@@ -13,7 +13,7 @@ case "$profile" in
   *) echo 'Usage: ./scripts/build.sh [sim|sim_mpc|real|real_mpc|hitl_pc|hitl_jetson]' >&2; exit 1 ;;
 esac
 colcon build --base-paths src --packages-up-to "${packages[@]}" \
-  --parallel-workers 2 --allow-overriding ros_gz_bridge \
+  --parallel-workers "${COLCON_PARALLEL_WORKERS:-2}" --allow-overriding ros_gz_bridge \
   --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
 if [[ "$profile" == sim || "$profile" == sim_mpc || "$profile" == hitl_pc ]]; then
   make -C "$PX4_DIR" px4_sitl -j4
