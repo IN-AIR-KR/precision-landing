@@ -8,7 +8,8 @@
         <geometry>
           <plane>
             <normal>0 0 1</normal>
-            <size>0.30 0.30</size>
+            <!-- 90 cm black marker + 10 cm white margin on each side. -->
+            <size>1.10 1.10</size>
           </plane>
         </geometry>
         <material>

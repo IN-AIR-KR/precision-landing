@@ -16,7 +16,7 @@
 ### 모델: [`simulation/gz/models/aruco_moving_target`](../simulation/gz/models/aruco_moving_target)
 
 - `marker_link` 하나짜리 단순 모델. 1.5 x 1.5 x 0.1m 평평한 패드, 질량 50kg, 중력/바닥 접촉 정상 작동 (물리적으로 바닥에 그냥 놓여 있는 상자입니다. 뜨는 게 아닙니다).
-- 패드 위에 **0.30 × 0.30 m** ArUco 마커 평면이 붙어 있습니다. **크기를 바꾸려면 `src/pl_bringup/config/sim.yaml`의 `detection.marker_size`도 반드시 같이 바꿔야 합니다** — PnP 포즈 추정의 스케일 기준이기 때문입니다.
+- 패드 위에 큰 ID 35(**0.90 m**)와 중앙의 작은 ID 228(**0.10 m**)을 넣은 `DICT_7X7_250` 마커가 붙어 있습니다. 흰 여백이 양쪽에 0.10 m씩 있어 텍스처 평면은 **1.10 × 1.10 m**입니다. 검출기의 `marker_size`와 `small_marker_size`는 흰 여백을 제외한 검은 외곽 기준입니다.
 - `gz-sim-velocity-control-system` (`gz::sim::systems::VelocityControl`) 플러그인이 붙어 있습니다. 이건 Gazebo에 기본 내장된 플러그인이라 별도 빌드가 필요 없습니다.
   - **커맨드를 아무것도 안 보내면 속도 0, 즉 가만히 있습니다.** (처음 준비 상태 = 정지)
   - 실행 중 아무 때나 아래 명령으로 속도를 바꿀 수 있습니다:
@@ -67,7 +67,7 @@ Gazebo와 PX4를 별도로 실행할 때는 [README의 스택 분리 실행](../
 
 - 수평 추종 게인은 `src/pl_bringup/config/sim.yaml`의 `control.horizontal_tracking`에서 설정합니다.
 - 위치·속도 추정의 노이즈 값과 마커 유실 허용 시간은 `control.target_estimation`에서 설정합니다.
-- 마커 크기를 바꾸면 모델의 `aruco_tag_visual` 평면 크기와 `detection.marker_size`를 함께 맞춥니다. 패드 크기는 마커가 들어갈 수 있도록 정합니다.
+- 마커 크기를 바꾸면 텍스처의 흰 여백까지 고려한 모델 평면 크기와 검출기의 두 마커 크기를 함께 맞춥니다. 기본 텍스처는 `python3 scripts/generate_nested_marker.py`로 다시 생성할 수 있습니다.
 
 ## 알려진 한계
 

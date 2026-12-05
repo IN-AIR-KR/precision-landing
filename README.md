@@ -476,7 +476,7 @@ ros2 launch pl_bringup hitl_pc.launch.py camera_fps:=20.0 jpeg_quality:=90 gui:=
 ros2 run rqt_image_view rqt_image_view /pl/hitl/pc/monitor/image
 ```
 
-`world:=aruco`를 쓰면 0.30 m 마커의 정적 월드를 사용합니다. 이때 **양쪽 launch 모두** `world:=aruco`를 지정해야 합니다. 기본 `aruco_moving`도 0.30 m 마커이며 `--speed 0`으로 정지 시험도 가능합니다. 양쪽은 같은 `sim.yaml`을 사용하며, Jetson 검출기는 `detection.marker_size`를 그대로 적용합니다.
+`world:=aruco`를 쓰면 정적 월드를 사용합니다. 이때 **양쪽 launch 모두** `world:=aruco`를 지정해야 합니다. 두 월드 모두 `DICT_7X7_250`의 큰 ID 35(0.90 m)와 중앙의 작은 ID 228(0.10 m)을 사용합니다. 기본 `aruco_moving`도 `--speed 0`으로 정지 시험이 가능합니다. 양쪽은 같은 `sim.yaml`을 사용합니다. 두 ID를 각각 검출하고, 작은 마커의 유효 pose가 0.3초 연속 확인된 뒤, 두 pose가 보이는 동안 0.5초에 걸쳐 작은 마커의 가중치를 올립니다. 승인 전 작은 마커만 보이면 유효 관측을 보내지 않아 KF가 예측하도록 합니다. IDLE에서 ALIGN 진입도 0.3초 연속 유효 관측을 확인합니다. 검출 결과 하나를 기존 KF에 입력하며, 마커 전환으로 KF나 비행 FSM을 바꾸지 않습니다.
 
 **연결·대역폭 확인 — Jetson에서 실행**
 
@@ -535,7 +535,7 @@ ROS 실기체 설정 파일도 확인합니다.
 
 | 설정                                  | 적용할 값                                                                                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `detection.marker_size`               | 30 cm 마커는 **0.30**. 현재 저장소 `real.yaml`은 **0.15**이므로 기체별 설정 파일에서 수정합니다. 검은 외곽 테두리를 포함한 마커 변 길이를 측정합니다. |
+| `detection`                           | `dictionary: 14`, `aruco_id: 35`, `marker_size: 0.9`, `small_marker_id: 228`, `small_marker_size: 0.1`. 검은 테두리 포함, 흰 여백 제외 크기입니다. 두 마커의 중심·인쇄 방향을 일치시킵니다. |
 | `camera`                              | IMX219 모드 4, 촬영 **1280×720**, 출력 **640×360**. 보정값은 해당 센서 모드에서 측정하고 `camera.calibration`에 입력합니다.                           |
 | `control.camera_extrinsic`            | 실제 카메라 광학 좌표계에서 기체 FRD로의 위치·회전 실측값.                                                                                            |
 | `control.target_estimation.timeout_s` | 실기체 기본 **3초**, 최근 SITL **5초**. 의도한 마커 상실 허용 시간을 기체별 파일에 지정합니다.                                                        |

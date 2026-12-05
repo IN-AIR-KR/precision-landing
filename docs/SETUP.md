@@ -506,7 +506,7 @@ HEADLESS=1 PX4_DIR=$HOME/PX4-Autopilot ./scripts/run.sh
 
 - `HEADLESS=1`이면 `gz sim -g`(GUI)와 `rqt_image_view`를 띄우지 않습니다. 젯슨에서는 권장.
 - 로그: `.run/{gazebo,px4,ros}.log` (DDS Agent 로그는 `ros.log`에 섞임)
-- 기본 월드는 `SIM_WORLD=aruco_moving`, 정지 마커 월드는 `SIM_WORLD=aruco`입니다. 검출기 마커 크기는 `sim.yaml`의 `detection.marker_size`를 사용하며 기본값은 0.30 m입니다. 이 값은 Gazebo 모델의 마커 크기와 맞춥니다.
+- 기본 월드는 `SIM_WORLD=aruco_moving`, 정지 마커 월드는 `SIM_WORLD=aruco`입니다. 두 월드의 중첩 마커는 `DICT_7X7_250`의 ID 35(0.90 m)와 ID 228(0.10 m)이며, `sim.yaml`의 `marker_size`·`small_marker_size`와 일치합니다. 흰 여백까지 포함한 텍스처 평면은 1.10 m입니다.
 - `pgrep -x px4`가 잡히거나 UDP `:8888`이 사용 중이면 실행을 거부합니다. 재실행 전에 완전 종료를 확인하세요.
 
 ### 9.7 `scripts/tests/test_flight.py` 버그 수정

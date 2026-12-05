@@ -19,7 +19,7 @@ export PX4_DIR="$HOME/PX4-Autopilot-6ea3539"
 `aruco_moving` 월드, Gazebo GUI, `/pl/monitor/image` 공통 모니터 창, DDS Agent(pl_bringup launch 소유), ROS 노드를 함께
 실행합니다. 기체는 원점에서 이륙하고 `aruco_moving_target` 패드는 월드 +X 방향으로 1.5 m 떨어져 있습니다.
 `SIM_WORLD=aruco`로 실행하면 기체는 정지 마커에서 월드 -X 방향으로 1 m 떨어진 곳에 스폰됩니다.
-검출기 마커 크기는 `sim.yaml`의 `detection.marker_size`를 사용하며 기본값은 0.30 m입니다. 사용 중인 Gazebo 모델의 실제 마커 크기도 이 값과 맞춥니다. 처음에 패드는 정지해 있습니다.
+검출기는 `sim.yaml`에서 큰 ID 35(0.90 m)와 작은 ID 228(0.10 m), `DICT_7X7_250`을 사용합니다. 모델의 텍스처 평면은 흰 여백을 포함해 1.10 m입니다. 두 ID의 위치를 가중 전환하고 기존 KF 하나에 입력합니다. 처음에 패드는 정지해 있습니다.
 
 QGroundControl은 별도 터미널에서 실행합니다:
 
