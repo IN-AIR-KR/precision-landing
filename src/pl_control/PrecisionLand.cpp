@@ -10,7 +10,7 @@
 
 static const std::string kModeName = "PrecisionLandCustom";
 static const bool kEnableDebugOutput = true;
-static constexpr int64_t kDetectionConfirmTimeNs = 100'000'000;
+static constexpr int64_t kDetectionConfirmTimeNs = 300'000'000;
 static constexpr int64_t kDetectionMaxGapNs = 200'000'000;
 
 using namespace px4_ros2::literals;
