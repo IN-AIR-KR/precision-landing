@@ -26,6 +26,7 @@ from array import array
 import threading
 
 from .autofocus import Autofocus
+from .capture_timing import capture_stamp_ns
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
@@ -246,6 +247,14 @@ class CsiCamera(Node):
         row = width * channels
 
         buffer = sample.get_buffer()
+        clock = self.pipeline.get_clock()
+        if clock is None or buffer.pts == Gst.CLOCK_TIME_NONE:
+            raise RuntimeError('Camera buffer has no acquisition PTS')
+        running_pts = sample.get_segment().to_running_time(Gst.Format.TIME, buffer.pts)
+        if running_pts == Gst.CLOCK_TIME_NONE:
+            raise RuntimeError('Camera PTS is outside the current stream segment')
+        stamp_ns = capture_stamp_ns(self.get_clock().now().nanoseconds, clock.get_time(),
+                                    self.pipeline.get_base_time(), running_pts)
         ok, mapped = buffer.map(Gst.MapFlags.READ)
         if not ok:
             raise RuntimeError('Could not map the GStreamer buffer')
@@ -265,7 +274,7 @@ class CsiCamera(Node):
             shape = (height, width) if channels == 1 else (height, width, channels)
             self.autofocus.update(np.frombuffer(payload, dtype=np.uint8).reshape(shape))
 
-        stamp = self.get_clock().now().to_msg()
+        stamp = rclpy.time.Time(nanoseconds=stamp_ns).to_msg()
         message = Image(height=height, width=width, encoding=self.encoding,
                         is_bigendian=0, step=row, data=array('B', payload))
         message.header.stamp = stamp
