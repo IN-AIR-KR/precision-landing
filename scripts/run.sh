@@ -36,7 +36,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 # Gazebo owns the world; PX4 only connects and spawns its vehicle.
 source "$PX4_DIR/build/px4_sitl_default/rootfs/gz_env.sh"
-export PX4_GZ_MODELS="$PX4_DIR/Tools/simulation/gz/models"
+export PX4_GZ_MODELS="$PRECISION_ROOT/simulation/gz/models"
+export GZ_SIM_RESOURCE_PATH="$PX4_GZ_MODELS:$PX4_DIR/Tools/simulation/gz/models:${GZ_SIM_RESOURCE_PATH:-}"
 export PX4_GZ_WORLDS="$PRECISION_ROOT/simulation/gz/worlds"
 world_file="$PX4_GZ_WORLDS/$SIM_WORLD.sdf"
 if [[ ! -f "$world_file" ]]; then

@@ -26,9 +26,9 @@ control:
     position_noise_m: 0.1
   camera_extrinsic:
     # Optical frame -> body FRD. Positive z points down.
-    # Preserve the existing SITL camera offset.
+    # Portrait mounting: wide image axis runs fore-aft; image top points right.
     position: [0.0, 0.0, -0.10] # [x, y, z] in meters
-    rotation: [0.7071067811865476, 0.0, 0.0, 0.7071067811865476] # [w, x, y, z], image top points forward
+    rotation: [0.0, 0.0, 0.0, 1.0] # [w, x, y, z], optical -> body FRD
 px4:
   udp:
     port: 8888

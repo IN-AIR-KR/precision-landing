@@ -44,12 +44,14 @@ def setup(context):
     env = {
         'GZ_PARTITION': os.environ.get('GZ_PARTITION', 'precision_landing'),
         'GZ_SIM_RESOURCE_PATH': str(root/'simulation/gz/models') + ':' + os.environ.get('GZ_SIM_RESOURCE_PATH', ''),
-        'PX4_GZ_MODELS': str(px4/'Tools/simulation/gz/models'),
+        'PX4_GZ_MODELS': str(root/'simulation/gz/models'),
         'PX4_GZ_WORLDS': str(world_file.parent),
     }
     # Source PX4's generated plugin/model environment without evaluating user paths as shell code.
     def gz_command(*command):
-        return ['bash', '-c', 'source "$1"; shift; exec "$@"', '--', str(gz_env), *command]
+        return ['bash', '-c',
+                'source "$1"; export PX4_GZ_MODELS="$2"; export PX4_GZ_WORLDS="$3"; shift 3; exec "$@"',
+                '--', str(gz_env), str(root/'simulation/gz/models'), str(world_file.parent), *command]
     gazebo = ExecuteProcess(cmd=gz_command('gz', 'sim', '-r', '-s', str(world_file)), additional_env=env, output='screen')
     gui = ExecuteProcess(cmd=gz_command('gz', 'sim', '-g'), additional_env=env, output='screen',
                          condition=IfCondition(LaunchConfiguration('gui')))

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <model name="x500_mono_cam_down">
+    <self_collide>false</self_collide>
+    <include merge="true">
+      <uri>model://x500</uri>
+    </include>
+    <include merge="true">
+      <uri>model://mono_cam</uri>
+      <!-- Body FLU yaw -90 deg rotates the physical camera about its downward
+           optical axis. The 640-pixel image axis now runs along body fore-aft.
+           Optical -> body FRD is Rz(180 deg): [w,x,y,z] = [0,0,0,1]. -->
+      <pose>0 0 .10 0 1.5707963267948966 -1.5707963267948966</pose>
+      <name>mono_cam</name>
+    </include>
+    <joint name="CameraJoint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_link</child>
+      <pose relative_to="base_link">0 0 0 0 1.5707963267948966 -1.5707963267948966</pose>
+    </joint>
+  </model>
+</sdf>
