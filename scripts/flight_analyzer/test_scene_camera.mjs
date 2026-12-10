@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import * as THREE from './static/vendor/three/three.module.min.js';
 import {cameraModel} from './static/scene-data.mjs';
 import {CameraFrustum} from './static/camera-frustum.mjs';
@@ -95,9 +96,31 @@ test('view rays stay bounded and geometry is reused during playback', () => {
   frustum.update();
   assert.equal(frustum.vertices, vertices);
   for (const point of corners(frustum)) {
-    assert.ok(new THREE.Vector3(...point).distanceTo(frustum.origin) <= 30.00001);
+    assert.ok(new THREE.Vector3(...point).distanceTo(frustum.origin) <= 100.00001);
   }
   frustum.parent.position.z = 0;
   frustum.update();
   assert.equal(frustum.visible, false);
+});
+
+test('simulation wide lens has 124x95 degree coverage and reaches the plane at 15 m', () => {
+  const sdf = readFileSync(new URL('../../simulation/gz/models/mono_cam/model.sdf', import.meta.url), 'utf8');
+  const value = tag => Number(sdf.match(new RegExp(`<${tag}>([^<]+)</${tag}>`))[1]);
+  const [width, height, fx, fy, cx, cy] = ['width','height','fx','fy','cx','cy'].map(value);
+  close([2*Math.atan(width/(2*fx))*180/Math.PI, 2*Math.atan(height/(2*fy))*180/Math.PI], [124,95]);
+  const model = cameraModel({'/pl/camera/camera_info': {t: [0], fields: {
+    width: [width], height: [height], k_0: [fx], k_1: [0], k_2: [cx], k_4: [fy], k_5: [cy],
+  }}}, {position: [0,0,-.1], rotation: [0,0,0,1]});
+  const drone = new THREE.Group();
+  drone.position.z = 15;
+  drone.quaternion.set(Math.SQRT1_2,Math.SQRT1_2,0,0);
+  const frustum = new CameraFrustum(model);
+  drone.add(frustum);
+  frustum.update();
+  const points = corners(frustum);
+  points.forEach(point => assert.ok(Math.abs(point[2]) < 1e-5));
+  const extent = axis => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]));
+  // Portrait mounting puts the wide axis along body north (viewer ENU Y).
+  assert.ok(Math.abs(extent(0) - 2*15.1*Math.tan(47.5*Math.PI/180)) < 1e-4);
+  assert.ok(Math.abs(extent(1) - 2*15.1*Math.tan(62*Math.PI/180)) < 1e-4);
 });

@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three/three.module.min.js';
 
 // Display the calibrated image boundary, clipped to the ARM-height plane or
-// 30 m along each ray. This is a view volume, not an obstacle/range estimate.
+// 100 m along each ray. Wide-angle corners at 15 m altitude exceed the old
+// 30 m cap. This is a view volume, not an obstacle/range estimate.
 export class CameraFrustum extends THREE.Group {
   constructor(model) {
     super();
@@ -38,7 +39,7 @@ export class CameraFrustum extends THREE.Group {
     if (!this.visible) return;
     this.rays.forEach((ray, i) => {
       this.direction.copy(ray).applyQuaternion(this.orientation);
-      const maximum = 30 / ray.length();
+      const maximum = 100 / ray.length();
       const distance = this.direction.z < -1e-5
         ? Math.min(maximum, -this.origin.z / this.direction.z) : maximum;
       this.vertices.setXYZ(i + 1, ray.x*distance, ray.y*distance, ray.z*distance);

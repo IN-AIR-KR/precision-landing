@@ -50,12 +50,25 @@
       <sensor name="imager" type="camera">
         <pose>0 0 0 0 0 0</pose>
         <camera>
-          <!-- IMX219 720p crop field of view, rendered directly at half resolution. -->
-          <horizontal_fov>0.8800651863</horizontal_fov>
+          <!-- RH-66 / IMX477 candidate: approximate the stated H124 / V95 deg
+               coverage with a pinhole camera. Actual lens distortion and D160
+               need measured calibration; they are not simulated here.
+               Explicit fx/fy preserve both angles at the existing 640x360 size. -->
+          <horizontal_fov>2.1642082724729685</horizontal_fov>
           <image>
             <width>640</width>
             <height>360</height>
           </image>
+          <lens>
+            <type>gnomonical</type>
+            <intrinsics>
+              <fx>170.1470181316732</fx>
+              <fy>164.9396113231362</fy>
+              <cx>320</cx>
+              <cy>180</cy>
+              <s>0</s>
+            </intrinsics>
+          </lens>
           <clip>
             <near>0.1</near>
             <far>3000</far>
