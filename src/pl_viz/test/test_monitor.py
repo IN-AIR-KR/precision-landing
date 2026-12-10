@@ -78,6 +78,8 @@ def test_demand_and_camera_loss(transport, monkeypatch, tmp_path):
         status_sub=subscribe(String,'/pl/monitor/status',states)
         spin(1)
         state=json.loads(states[-1].data)
+        np.testing.assert_allclose(state['camera_extrinsic']['position'], [0., 0., -.1])
+        np.testing.assert_allclose(state['camera_extrinsic']['rotation'], [np.sqrt(.5), 0., 0., np.sqrt(.5)])
         assert state['gps']['value']=={'fix_type':3, 'satellites':14}
         assert state['battery']['value']['remaining_pct']==75
         assert state['velocity']['value']=={'horizontal_m_s':5., 'vertical_m_s':-.5}

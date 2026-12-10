@@ -238,6 +238,8 @@ class Monitor(Node):
                            'age_s': age, 'value': sample[1] if sample else None}
         if 'image' not in self.inputs:
             result['image']['health'] = 'not subscribed'
+        translation, rotation = self.camera_extrinsic
+        result['camera_extrinsic'] = {'position': translation.tolist(), 'rotation': rotation.tolist()}
         return result
 
     def tick(self):

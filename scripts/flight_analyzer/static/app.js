@@ -159,7 +159,9 @@ function renderRecords() {
     const tags = [
       [r.target_motion, {stationary: "STATIC", moving: "MOVING"}[r.target_motion]],
       ["moving", r.target_motion === "moving" && Number.isFinite(r.target_speed_mps)
-        ? `${r.target_speed_mps} M/S` : null],
+        ? `${r.target_speed_mps.toFixed(2)} M/S` : null],
+      ["altitude", Number.isFinite(r.start_altitude_m)
+        ? `출발 ${r.start_altitude_m.toFixed(2)} M` : null],
       [r.controller, {pid: "PID", mpc: "MPC", pampc: "PAMPC", chao_mpc: "Chao MPC"}[r.controller]],
     ];
     for (const [kind, label] of tags) {
@@ -167,6 +169,9 @@ function renderRecords() {
       const tag = document.createElement("span");
       tag.classList.add("record-tag", kind);
       tag.textContent = label;
+      if (kind === "altitude") tag.title = r.start_altitude_source === "command"
+        ? "시험에서 지정한 이륙 고도(상승량)"
+        : "정밀착륙 모드 진입 시 로컬 고도 − 기록 시작 시 로컬 고도. 해발·지상고가 아닌 추정 상승량";
       sub.appendChild(tag);
     }
     const parts = [
@@ -583,12 +588,14 @@ async function updateScene() {
   }
   if (record !== rec || layout !== "split") return;
   if (sceneRecord !== record) {
-    const data = scene.load(record.topics);
+    const data = scene.load(record.topics, record.camera_mount);
     sceneRecord = record;
     const hasDrone = data.drone.some((row) => row.length > 1);
     const hasEstimate = data.estimate.some((row) => row.length > 1);
     $("scene-center").options[1].disabled = !hasDrone;
     $("scene-truth").hidden = !data.truth.some((row) => row.length > 1);
+    const hasAttitude = data.attitude.some(row => row.length === 5 && Math.hypot(...row.slice(1)) > 0);
+    $("scene-fov").disabled = !data.camera || !hasAttitude;
     sceneReady = hasDrone || hasEstimate || !$("scene-truth").hidden;
     const originNotes = {
       nearArm: "원점은 ARM 전환에 가장 가까운 유효 드론 위치입니다.",
@@ -598,7 +605,10 @@ async function updateScene() {
     status.textContent = !sceneReady ? "이 기록에는 표시할 위치 데이터가 없습니다."
       : [originNotes[data.originSource], data.hasTruth && $("scene-truth").hidden
         ? "실제 마커를 표시하려면 PX4와 Gazebo의 공통 위치 샘플이 필요합니다."
-        : ""].filter(Boolean).join(" ");
+        : "", !data.camera ? "카메라 보정값이 없거나 지원되지 않아 시야를 표시하지 않습니다."
+        : !hasAttitude ? "기체 자세가 기록되지 않아 카메라 시야를 표시하지 않습니다."
+        : data.camera.assumed ? "시야: CameraInfo 기반 · 장착값 미기록으로 기본 하방 장착을 가정합니다." : ""
+      ].filter(Boolean).join(" ");
   }
   $("v-play").disabled = $("v-seek").disabled = !timelineOn();
   updateSceneTime();
@@ -612,7 +622,7 @@ function showAt(t) {
 
 function updateSceneTime() {
   if (layout !== "split" || !scene || sceneRecord !== rec) return;
-  scene.setTime(displayTime, sceneCenter);
+  scene.setTime(displayTime, sceneCenter, $("scene-fov").checked);
   if (!hasVideo()) $("v-info").textContent = `t = ${displayTime.toFixed(2)} s`;
 }
 
@@ -777,6 +787,7 @@ function bind() {
     vmode = b.dataset.m; saveLS("pl_analyzer.vmode", vmode); applyLayout();
   });
   $("scene-center").value = sceneCenter;
+  $("scene-fov").onchange = updateSceneTime;
   $("scene-center").onchange = () => {
     sceneCenter = $("scene-center").value;
     saveLS("pl_analyzer.scene_center", sceneCenter);

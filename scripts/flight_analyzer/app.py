@@ -13,6 +13,7 @@ from pathlib import Path
 from statistics import median
 
 from flask import Flask, Response, abort, jsonify, request, send_file
+from ruamel.yaml import YAML, YAMLError
 
 import bag_reader
 
@@ -23,6 +24,23 @@ app = Flask(__name__, static_folder="static", static_url_path="/static")
 state = {"root": None}
 _cache = OrderedDict()                 # (경로, mtime, 크기) → 로드 결과. 최근 4개만 유지
 _cache_lock = threading.Lock()
+
+
+def camera_mount(config_text):
+    """Read the flight's saved optical-to-body FRD transform, never current config."""
+    try:
+        extrinsic = YAML(typ='safe').load(config_text)['control']['camera_extrinsic']
+        position, rotation = extrinsic['position'], extrinsic['rotation']
+        if not isinstance(position, list) or not isinstance(rotation, list) or len(position) != 3 or len(rotation) != 4:
+            return None
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in position + rotation):
+            return None
+        norm = math.sqrt(sum(v*v for v in rotation))
+        if not math.isfinite(norm) or norm < 1e-12:
+            return None
+        return {'position': position, 'rotation': [v/norm for v in rotation]}
+    except (YAMLError, KeyError, TypeError):
+        return None
 
 
 def _root() -> Path:
@@ -113,6 +131,12 @@ def _records(root: Path) -> list:
         speed = metadata.get("target_speed_mps")
         if motion != "moving" or type(speed) not in (int, float) or not math.isfinite(speed):
             speed = None
+        altitude = metadata.get("takeoff_altitude_m")
+        if type(altitude) in (int, float) and math.isfinite(altitude) and altitude >= 0:
+            altitude_source = "command"
+        else:
+            altitude = bag_reader.landing_start_altitude(d)
+            altitude_source = "recorded" if altitude is not None else None
         out.append({
             "id": "." if d == root else d.relative_to(root).as_posix(),
             "name": d.name,
@@ -121,6 +145,8 @@ def _records(root: Path) -> list:
             "duration": duration,
             "target_motion": motion if motion in ("stationary", "moving") else None,
             "target_speed_mps": speed,
+            "start_altitude_m": altitude,
+            "start_altitude_source": altitude_source,
             "controller": controller if controller in ("pid", "mpc", "pampc", "chao_mpc") else None,
         })
     out.sort(key=lambda r: r["name"], reverse=True)   # <YYYYmmdd_HHMMSS> → 최신이 위
@@ -244,6 +270,7 @@ def record():
     if config.resolve().parent == config.parent and config.is_file():
         try:
             payload["real_yaml"] = config.read_text(encoding="utf-8")
+            payload["camera_mount"] = camera_mount(payload["real_yaml"])
         except (OSError, UnicodeError):
             pass
     return jsonify(payload)

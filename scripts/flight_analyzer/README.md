@@ -32,7 +32,28 @@ python scripts/flight_analyzer/app.py
 
 브라우저에서 <http://127.0.0.1:5050/>을 열면 최신 기록을 불러온다. 영상 재생, 시간 탐색, 그래프 커서 따라가기와 토픽 필드 패널 추가를 지원한다. 그래프 라이브러리 uPlot은 브라우저에서 CDN으로 불러온다.
 
+3D 뷰의 `카메라 시야`는 기록된 CameraInfo의 해상도·내부 파라미터·렌즈 왜곡으로
+구한 네 모서리 광선을 반투명 사각뿔로 표시한다. 기체 자세와 광학 좌표계→기체 FRD
+장착 변환을 적용하므로 재생 중 기체가 기울면 시야도 함께 기울어진다.
+장착값은 기록된 `/pl/monitor/status`의 `camera_extrinsic`, 저장된 `real.yaml` 순으로
+읽는다. 이전 로그에 둘 다 없으면 기존 하방 장착을 가정하고 화면에 명시한다.
+CameraInfo 또는 기체 자세가 없으면 시야를 표시하지 않는다.
+표시 범위는 ARM 높이 기준 평면 또는 광선 길이 30m까지이며 실제 지형·가림·검출 가능
+거리를 의미하지 않는다. 체크박스로 시야를 켜고 끌 수 있다.
+
+```bash
+node --test scripts/flight_analyzer/test_scene_camera.mjs
+uv run --directory scripts/flight_analyzer python -m unittest discover -p 'test_*.py'
+```
+
 왼쪽 기록 목록은 비행 폴더의 `flight_metadata.json`에 기록된 시험 유형으로 **MOVING** 또는 **STATIC**을 표시한다. 같은 파일의 제어기 설정으로 **PID**, **PAMPC**, **Chao MPC**를 표시한다. 해당 필드가 없는 기록에는 그 태그를 표시하지 않는다.
+
+속도와 출발 고도 태그는 소수 둘째 자리까지 표시한다. 출발 고도는 저장된
+`takeoff_altitude_m`(시험 명령값)을 우선 사용한다. 이 값이 없는 이전 로그는
+정밀착륙 모드 첫 진입 시점과 기록 시작 시점의 유효한 PX4 로컬 Z 차이로
+추정하며, 태그에 마우스를 올리면 기준을 확인할 수 있다. 해발 고도나 실제
+지상고가 아니며, 녹화가 공중에서 시작됐다면 그 높이부터의 상승량이다.
+유효 위치가 없거나 로컬 Z 리셋이 발생한 경우에는 추정 태그를 표시하지 않는다.
 
 별도 로그 폴더나 단일 bag 디렉터리는 `--log-dir`로 열 수 있다. PX4 메시지 필드를 볼 때는 기록과 같은 `px4_msgs` 서브모듈을 초기화하거나 `--px4-msg-dir /path/to/px4_msgs/msg`를 지정한다. HUD와 모니터 상태 그래프는 표준 ROS 메시지를 사용한다.
 

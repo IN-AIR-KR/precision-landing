@@ -90,6 +90,9 @@ class FlightRecorder(Node):
         except (KeyError, TypeError, ValueError):
             return
         self.test_metadata = dict(world=world, target_motion=motion, target_speed_mps=speed)
+        altitude = data.get('takeoff_altitude_m')
+        if type(altitude) in (int, float) and math.isfinite(altitude) and altitude >= 0:
+            self.test_metadata['takeoff_altitude_m'] = altitude
         if self.output is not None:
             self.write_metadata()
 

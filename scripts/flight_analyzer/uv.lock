@@ -151,6 +151,7 @@ dependencies = [
     { name = "flask" },
     { name = "numpy" },
     { name = "rosbags" },
+    { name = "ruamel-yaml" },
 ]
 
 [package.metadata]
@@ -158,6 +159,7 @@ requires-dist = [
     { name = "flask", specifier = ">=2.2" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "rosbags", specifier = ">=0.9" },
+    { name = "ruamel-yaml", specifier = ">=0.17" },
 ]
 
 [[package]]

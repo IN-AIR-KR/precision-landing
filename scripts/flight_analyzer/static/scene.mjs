@@ -4,6 +4,7 @@ import { LineMaterial } from "./vendor/three/LineMaterial.js";
 import { LineSegments2 } from "./vendor/three/LineSegments2.js";
 import { LineSegmentsGeometry } from "./vendor/three/LineSegmentsGeometry.js";
 import { sample, sceneData } from "./scene-data.mjs";
+import { CameraFrustum } from "./camera-frustum.mjs";
 
 const lineWidth = 2;
 const colors = { drone: "#67b7ff", estimate: "#ffb45e", truth: "#53e6af" };
@@ -60,13 +61,13 @@ export class LandingScene {
     this.resize.observe(host);
   }
 
-  load(topics) {
+  load(topics, cameraMount = null) {
     this.items.traverse((item) => {
       item.geometry?.dispose();
       item.material?.dispose();
     });
     this.items.clear();
-    this.data = sceneData(topics);
+    this.data = sceneData(topics, cameraMount);
     this.objects = {};
     let radius = 3;
     for (const [key, color] of Object.entries(colors)) {
@@ -96,6 +97,8 @@ export class LandingScene {
       this.items.add(object);
       this.objects[key] = object;
     }
+    this.frustum = this.data.camera ? new CameraFrustum(this.data.camera) : null;
+    if (this.frustum) this.objects.drone.add(this.frustum);
     const size = Math.max(6, 2 * Math.ceil(radius));
     const grid = new THREE.GridHelper(size, Math.min(size, 60), 0x53647b, 0x28374a);
     grid.rotation.x = Math.PI / 2;
@@ -107,7 +110,7 @@ export class LandingScene {
     return this.data;
   }
 
-  setTime(t, center) {
+  setTime(t, center, showFov = true) {
     if (!this.data) return;
     for (const [key, object] of Object.entries(this.objects)) {
       const position = sample(this.data[key], t, gaps[key], key !== "estimate");
@@ -119,6 +122,10 @@ export class LandingScene {
     drone.quaternion.identity();
     if (attitude && Math.hypot(...attitude) > 0) {
       drone.quaternion.set(...attitude).normalize().premultiply(nedToEnu);
+    }
+    if (this.frustum) {
+      this.frustum.visible = false;
+      if (showFov && drone.visible && attitude && Math.hypot(...attitude) > 0) this.frustum.update();
     }
     const target = center === "drone" && drone.visible ? drone.position : this.scene.position;
     this.camera.position.sub(this.orbit.target).add(target);
