@@ -72,6 +72,7 @@ let customPanels = loadLS("pl_analyzer.custom", []).map((p) => ({
 let layout = loadLS("pl_analyzer.layout", "split") === "graphs" ? "graphs" : "split";
 let sceneCenter = loadLS("pl_analyzer.scene_center", "origin");
 let scene, sceneRecord, scenePromise;
+let landingPromise;
 let sceneReady = false;
 let displayTime = 0;
 let vmode = loadLS("pl_analyzer.vmode", "play");      // "play"(영상 재생) | "follow"(그래프 커서 따라감)
@@ -575,6 +576,16 @@ async function updateScene() {
   if (!record) {
     status.textContent = "기록을 선택하세요.";
     return;
+  }
+  try {
+    landingPromise ??= import('./landing-pad.mjs').then(({LandingPad}) =>
+      new LandingPad($('landing-pad'), $('landing-status')));
+    const pad = await landingPromise;
+    if (record !== rec) return;
+    pad.load(record);
+  } catch (error) {
+    $('landing-status').textContent = '착륙 위치를 표시할 수 없습니다.';
+    console.warn(error);
   }
   if (!scene) status.textContent = "3D 화면을 여는 중…";
   try {

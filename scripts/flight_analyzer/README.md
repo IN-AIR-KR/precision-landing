@@ -48,9 +48,17 @@ CameraInfo 또는 기체 자세가 없으면 시야를 표시하지 않는다.
 기록된 화각을 표시한다.
 
 ```bash
-node --test scripts/flight_analyzer/test_scene_camera.mjs
+node --test scripts/flight_analyzer/test_scene_camera.mjs scripts/flight_analyzer/test_landing_pad.mjs
 uv run --directory scripts/flight_analyzer python -m unittest discover -p 'test_*.py'
 ```
+
+3D 뷰 아래 `착륙 위치`는 마커를 위에서 본 이미지에 기체 중심의 착륙점을 표시한다.
+PX4 `landed` 전환을 사용하되 ARM 중 초기 접지 신호 변화는 제외한다. 시뮬은 같은
+source stamp의 드론·마커 실제 위치를 마커 좌표계로 변환하고, 실기체는 최근 0.2초
+이내의 기록된 KF 위치·자세와 기체 위치가 있을 때만 추정치를 표시한다. 추정치는
+실제 오차와 구분해서 표기하며, 필요한 기록이 없으면 점을 만들지 않는다.
+ID35/228 이중 마커의 저장된 규격을 우선 사용한다. 규격 미기록 로그는 90/10cm를
+`기본 규격`으로 명시하고, 마커 ID가 다르면 해당 이미지 대신 좌표만 표시한다.
 
 왼쪽 기록 목록은 비행 폴더의 `flight_metadata.json`에 기록된 시험 유형으로 **MOVING** 또는 **STATIC**을 표시한다. 같은 파일의 제어기 설정으로 **PID**, **PAMPC**, **Chao MPC**를 표시한다. 해당 필드가 없는 기록에는 그 태그를 표시하지 않는다.
 

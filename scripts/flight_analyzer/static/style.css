@@ -211,6 +211,14 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .scene-truth { color: #53e6af; }
 .scene-camera { color: #77dced; display: inline-flex; align-items: center; gap: 4px; }
 #scene-fov { accent-color: #77dced; }
+#landing-pane { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+#landing-pad { display: block; width: 100%; aspect-ratio: 1; border-radius: 6px; }
+#landing-pane .vp-head, #landing-status { font-size: 12px; }
+.landing-key { color: #ef4444; }
+#landing-errors:not([hidden]) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#landing-errors > div { display: grid; gap: 4px; padding: 10px; background: rgba(148,163,184,.07); border-radius: 6px; }
+#landing-errors span { color: var(--muted); font-size: 12px; }
+#landing-errors strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 
 #record-config > summary { cursor: pointer; font-weight: 600; }
 #record-config-yaml { overflow: auto; margin-bottom: 0; }

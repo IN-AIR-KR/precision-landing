@@ -49,6 +49,27 @@ def _root() -> Path:
     return state["root"]
 
 
+def marker_layout(config_text, topics):
+    """Only attach our texture to logs known to use its dictionary and IDs."""
+    try:
+        config = YAML(typ='safe').load(config_text) or {}
+        detection = config.get('detection', {})
+        if detection:
+            size = detection.get('marker_size')
+            if (detection.get('aruco_id') == 35 and detection.get('small_marker_id') == 228
+                    and detection.get('dictionary') == 14 and type(size) in (int, float)
+                    and math.isfinite(size) and size > 0
+                    and math.isclose(detection.get('small_marker_size', 0), size / 9)):
+                return {'outer_size_m': size, 'assumed': False}
+            return None
+    except (YAMLError, TypeError, AttributeError):
+        pass
+    ids = topics.get('/pl/detection/status', {}).get('fields', {}).get('marker_id', [])
+    if any(marker_id in (35, 228) for marker_id in ids):
+        return {'outer_size_m': .9, 'assumed': True}
+    return None
+
+
 def _record_path(rec_id: str) -> Path:
     """사이드바 id(데이터 폴더 기준 상대경로) → 실제 경로. 폴더 밖 접근 차단."""
     root = _root()
@@ -157,6 +178,11 @@ def _records(root: Path) -> list:
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
+
+
+@app.get('/api/landing-marker.png')
+def landing_marker():
+    return send_file(HERE.parents[1] / 'simulation/gz/models/arucotag/arucotag.png', mimetype='image/png')
 
 
 # ---------------------------------------------------------------- api
@@ -273,6 +299,7 @@ def record():
             payload["camera_mount"] = camera_mount(payload["real_yaml"])
         except (OSError, UnicodeError):
             pass
+    payload['marker_layout'] = marker_layout(payload.get('real_yaml', ''), payload['topics'])
     return jsonify(payload)
 
 
