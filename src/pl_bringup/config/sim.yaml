@@ -13,6 +13,8 @@ control:
   align:
     position_tolerance_m: 0.2
     relative_speed_tolerance_mps: 0.2
+    stable_duration_s: 0.8
+    max_tilt_deg: 15.0
   approach:
     descent_speed_mps: 1.0
   horizontal_tracking:
@@ -21,6 +23,8 @@ control:
     velocity_d_gain: 0.9
     max_speed_mps: 10.0
   target_estimation:
+    delayed_update: true # false: capture-time geometry with ordinary current-time KF correction.
+    history_s: 2.0 # Pose interpolation and delayed-measurement replay window.
     timeout_s: 5.0
     acceleration_noise_mps2: 1.0
     position_noise_m: 0.1

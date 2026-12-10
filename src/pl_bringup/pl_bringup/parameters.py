@@ -11,6 +11,8 @@ def control_parameters(control):
     return {
         'delta_position': align['position_tolerance_m'],
         'delta_velocity': align['relative_speed_tolerance_mps'],
+        'align_stable_duration_s': float(align.get('stable_duration_s', 0.8)),
+        'align_max_tilt_deg': float(align.get('max_tilt_deg', 15.0)),
         'descent_vel': approach['descent_speed_mps'],
         'vel_p_gain': tracking['velocity_p_gain'],
         'vel_i_gain': tracking['velocity_i_gain'],
@@ -19,6 +21,8 @@ def control_parameters(control):
         'target_timeout': target['timeout_s'],
         'target_accel_noise': target['acceleration_noise_mps2'],
         'target_pos_noise': target['position_noise_m'],
+        'target_history_s': float(target.get('history_s', 2.0)),
+        'target_delayed_update': target.get('delayed_update', True),
         'camera_position_body': [float(value) for value in extrinsic['position']],
         'camera_orientation_body': [float(value) for value in extrinsic['rotation']],
     }

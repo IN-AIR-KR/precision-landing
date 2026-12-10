@@ -168,6 +168,11 @@ try:
         while time.monotonic() - start < 120:
             rclpy.spin_once(node, timeout_sec=.1)
             elapsed = time.monotonic() - start
+            if phase == 'tracking' and state.get('fsm') == 'ABORTED' and not args.exercise_handover:
+                row = dict(elapsed=round(elapsed, 2), phase='failed', **state)
+                print(json.dumps(row), flush=True)
+                log.write(json.dumps(row) + '\n'); log.flush()
+                raise RuntimeError('Precision landing entered ABORTED; stopping this flight test')
             if (args.rear_approach_distance and phase == 'ready' and not target_placed
                     and elapsed > 5 and state.get('preflight_ready')
                     and 'vehicle_truth_x' in state):

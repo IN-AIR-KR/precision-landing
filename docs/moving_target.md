@@ -75,7 +75,36 @@ Gazebo와 PX4를 별도로 실행할 때는 [README의 스택 분리 실행](../
 시계 방향 90도 돌린 장착에 대응합니다. 카메라 위치와 내부 보정값은 유지합니다.
 
 - 수평 추종 게인은 `src/pl_bringup/config/sim.yaml`의 `control.horizontal_tracking`에서 설정합니다.
+- ALIGN에서는 위치 오차와 타겟 대비 상대 속도 허용값, 총 기울기 `max_tilt_deg: 15.0`을
+  `stable_duration_s: 0.8` 동안 연속 만족해야 하강합니다. 조건 이탈, 모드 재진입,
+  0.2초 초과 제어 콜백 공백 시 안정 시간은 초기화됩니다. 설정은 `control.align`에 둡니다.
 - 위치·속도 추정의 노이즈 값과 마커 유실 허용 시간은 `control.target_estimation`에서 설정합니다.
+
+마커 추정은 `[px, py, pz, vx, vy, vz]` 상태를 유지하는 Delayed KF입니다.
+`history_s: 2.0` 이내의 위치·자세를 촬영 시각에 선형 보간/SLERP하여 마커를
+NED로 변환합니다. 기체 상태가 아직 도착하지 않은 프레임은 보간 구간이 생길
+때까지 대기하며, 이력 밖 측정과 0.2초 초과 기체 상태 공백은 사용하지 않습니다.
+측정 시각의 KF 상태를 보정하고 이후 예측과 후속 측정을 순서대로 재처리합니다.
+노이즈 설정과 기존 이산 가속도 노이즈 모델은 유지하며, 공분산 갱신은 Joseph
+형식을 사용합니다. 모드 재진입 시 KF를 초기화하고 로컬 좌표/자세 리셋이나
+시계 역행 시 과거 이력을 비웁니다.
+
+PX4 DDS의 `timestamp_sample`은 Agent 시스템 시각입니다. 실기체에서는 카메라와
+Agent/제어기의 시스템 시각이 맞아야 하며, 분리된 PC라면 시계 동기화가 필요합니다.
+시뮬에서는 시스템 시각과 ROS `/clock` 이력을 보간해 공통 시간축으로 변환합니다.
+CSI 입력은 발행 시각 대신 GStreamer PTS를 사용합니다. PTS와 센서 실제 노출
+시점 사이의 기종별 오프셋은 Jetson에서 별도 확인해야 합니다.
+
+`/pl/target_pose_world`는 검출 직후 값 대신 매 제어 주기의 현재 시각 KF 위치를
+발행합니다. `/pl/control/status`에는 `estimator`, `kf_velocity_ned_mps`,
+`kf_innovation_m`, `measurement_age_s`, 승인/폐기/대기 관측 수를 기록합니다.
+
+비교 실험은 `control.target_estimation.delayed_update: false`로 설정합니다.
+이 경우에도 촬영 시각 좌표 변환·관측 대기·현재 추정치 발행·노이즈·PID는
+유지하지만, 과거로 돌아가지 않고 처리 시점의 일반 KF 상태에 보정합니다.
+로그의 `estimator`는 `capture_time_kf`이며 기본 `true`는 `delayed_kf`입니다.
+별도 프로필을 `container.sh run config:=/absolute/path/to/profile.yaml`로
+전달하고 실제 실행 파라미터의 `target_delayed_update`를 확인할 수 있습니다.
 - 마커 크기를 바꾸면 텍스처의 흰 여백까지 고려한 모델 평면 크기와 검출기의 두 마커 크기를 함께 맞춥니다. 기본 텍스처는 `python3 scripts/generate_nested_marker.py`로 다시 생성할 수 있습니다.
 
 ## 알려진 한계

@@ -7,6 +7,7 @@
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <stdexcept>
 
 static const std::string kModeName = "PrecisionLandCustom";
 static const bool kEnableDebugOutput = true;
@@ -35,6 +36,24 @@ PrecisionLand::PrecisionLand(rclcpp::Node& node)
 	_target_pose_world_pub = _node.create_publisher<geometry_msgs::msg::PoseStamped>("/pl/target_pose_world", rclcpp::QoS(1).best_effort());
 
 	loadParameters();
+	_clock_timer = _node.create_wall_timer(std::chrono::milliseconds(10), [this]() { recordClock(); });
+	_vehicle_local_position->onUpdate([this](const px4_msgs::msg::VehicleLocalPosition& msg) {
+		recordClock();
+		const auto counters = std::make_pair(msg.xy_reset_counter, msg.z_reset_counter);
+		if (_position_reset && *_position_reset != counters) resetTemporalEstimator();
+		_position_reset = counters;
+		const auto stamp = sampleStamp(msg.timestamp_sample);
+		if (stamp && msg.xy_valid && msg.z_valid) _vehicle_history.position(*stamp, {msg.x, msg.y, msg.z});
+		processObservations();
+	});
+	_vehicle_attitude->onUpdate([this](const px4_msgs::msg::VehicleAttitude& msg) {
+		recordClock();
+		if (_attitude_reset && *_attitude_reset != msg.quat_reset_counter) resetTemporalEstimator();
+		_attitude_reset = msg.quat_reset_counter;
+		const auto stamp = sampleStamp(msg.timestamp_sample);
+		if (stamp) _vehicle_history.attitude(*stamp, {msg.q[0], msg.q[1], msg.q[2], msg.q[3]});
+		processObservations();
+	});
 
 	modeRequirements().manual_control = false;
 	setupStartService();
@@ -52,6 +71,19 @@ PrecisionLand::PrecisionLand(rclcpp::Node& node)
         } else {
             message.data += "null";
         }
+        message.data += ",\"estimator\":\"" + std::string(_param_target_delayed_update ? "delayed_kf" : "capture_time_kf") +
+            "\",\"accepted_observations\":" + std::to_string(_accepted_observations) +
+            ",\"dropped_observations\":" + std::to_string(_dropped_observations) +
+            ",\"pending_observations\":" + std::to_string(_pending_observations.size()) + ",\"kf_velocity_ned_mps\":";
+        if (isActive() && _target_initialized) {
+            message.data += "[" + std::to_string(_target_velocity.x()) + "," + std::to_string(_target_velocity.y()) +
+                "," + std::to_string(_target_velocity.z()) + "]";
+            const auto& residual = _target_filter.innovation();
+            message.data += ",\"kf_innovation_m\":[" + std::to_string(residual.x()) + "," +
+                std::to_string(residual.y()) + "," + std::to_string(residual.z()) + "]";
+        } else message.data += "null";
+        if (_tag.valid()) message.data += ",\"measurement_age_s\":" +
+            std::to_string((_node.now()-_tag.timestamp).seconds());
         message.data += "}";
         _monitor_pub->publish(message);
     });
@@ -140,6 +172,13 @@ void PrecisionLand::loadParameters()
 	_node.declare_parameter<float>("target_timeout", 3.0);
 	_node.declare_parameter<float>("delta_position", 0.25);
 	_node.declare_parameter<float>("delta_velocity", 0.25);
+	_param_align_stable_duration = _node.declare_parameter<float>("align_stable_duration_s", 0.8);
+	_param_align_max_tilt_deg = _node.declare_parameter<float>("align_max_tilt_deg", 15.0);
+	if (!std::isfinite(_param_align_stable_duration) || _param_align_stable_duration <= 0.0f ||
+	    !std::isfinite(_param_align_max_tilt_deg) || _param_align_max_tilt_deg <= 0.0f ||
+	    _param_align_max_tilt_deg >= 90.0f) {
+		throw std::invalid_argument("ALIGN requires positive stable duration and max tilt in (0, 90) degrees");
+	}
 	_node.declare_parameter<float>("target_accel_noise", 1.0);
 	_node.declare_parameter<float>("target_pos_noise", 0.1);
 
@@ -153,6 +192,13 @@ void PrecisionLand::loadParameters()
 	_node.get_parameter("delta_velocity", _param_delta_velocity);
 	_node.get_parameter("target_accel_noise", _param_target_accel_noise);
 	_node.get_parameter("target_pos_noise", _param_target_pos_noise);
+	const double history_s = _node.declare_parameter<double>("target_history_s", 2.0);
+	if (!std::isfinite(history_s) || history_s < 0.2 || history_s > 10.0)
+		throw std::invalid_argument("target_history_s must be in [0.2, 10.0]");
+	_history_ns = static_cast<int64_t>(std::llround(history_s * 1e9));
+	_vehicle_history.setDuration(_history_ns);
+	_param_target_delayed_update = _node.declare_parameter<bool>("target_delayed_update", true);
+	_target_filter.configure(_param_target_accel_noise, _param_target_pos_noise, _history_ns, _param_target_delayed_update);
 
 	RCLCPP_INFO(_node.get_logger(), "descent_vel: %f", _param_descent_vel);
 	RCLCPP_INFO(_node.get_logger(), "vel_i_gain: %f, vel_d_gain: %f", _param_vel_i_gain, _param_vel_d_gain);
@@ -164,152 +210,150 @@ void PrecisionLand::vehicleLandDetectedCallback(const px4_msgs::msg::VehicleLand
 	_land_received = SteadyClock::now();
 }
 
-void PrecisionLand::targetObservationCallback(const pl_msgs::msg::TargetObservation::SharedPtr msg)
+void PrecisionLand::recordClock()
 {
-	if (!isActive() || _state == State::ABORTED || _state == State::FINISHED) {
-		return;
-	}
-	const auto now = _node.now();
-	const int64_t stamp_ns = rclcpp::Time(msg->header.stamp).nanoseconds();
-	if (_last_observation_stamp_ns && stamp_ns <= *_last_observation_stamp_ns) {
-		return;
-	}
-	if (_state == State::IDLE && _last_observation_stamp_ns &&
-	    (stamp_ns - *_last_observation_stamp_ns > kDetectionMaxGapNs ||
-	     !_last_detection || (now - *_last_detection).nanoseconds() > kDetectionMaxGapNs)) {
-		_first_detection_stamp_ns.reset();
-	}
-	_last_observation_stamp_ns = stamp_ns;
-	if (!msg->detected) {
-		_first_detection_stamp_ns.reset();
-		return;
-	}
-	auto tag = ArucoTag {
-		.position = Eigen::Vector3d(msg->pose.position.x, msg->pose.position.y, msg->pose.position.z),
-		.orientation = Eigen::Quaterniond(msg->pose.orientation.w, msg->pose.orientation.x, msg->pose.orientation.y, msg->pose.orientation.z),
-		.timestamp = _node.now(),
-	};
-
-	if (!tag.position.allFinite() || !tag.orientation.coeffs().allFinite() ||
-	    tag.orientation.squaredNorm() < 1e-12 || tag.position.z() <= 0.) {
-		_first_detection_stamp_ns.reset();
-		return;
-	}
-
-	const auto world_tag = getTagWorld(tag);
-	if (!world_tag.position.allFinite() || !world_tag.orientation.coeffs().allFinite()) {
-		_first_detection_stamp_ns.reset();
-		return;
-	}
-	if (_state == State::IDLE && !_first_detection_stamp_ns) {
-		_first_detection_stamp_ns = stamp_ns;
-		_target_initialized = false;
-	}
-	_last_detection = now;
-	_tag = world_tag;
-
-	// Correct the target Kalman filter with this new position measurement. The filter keeps
-	// predicting every control tick regardless (see predictTarget(), called from
-	// updateSetpoint()), so the estimate keeps advancing smoothly through brief gaps where
-	// the tag isn't visible, instead of freezing until the next detection arrives.
-	correctTarget(_tag.position);
-
-	// Publish world-frame tag pose for visualization: filtered position, raw orientation
-	// (orientation isn't part of the filter state).
-	geometry_msgs::msg::PoseStamped world_pose_msg;
-	world_pose_msg.header.stamp = _node.now();
-	world_pose_msg.header.frame_id = "map";
-	world_pose_msg.pose.position.x = _target_position.x();
-	world_pose_msg.pose.position.y = _target_position.y();
-	world_pose_msg.pose.position.z = _target_position.z();
-	world_pose_msg.pose.orientation.w = _tag.orientation.w();
-	world_pose_msg.pose.orientation.x = _tag.orientation.x();
-	world_pose_msg.pose.orientation.y = _tag.orientation.y();
-	world_pose_msg.pose.orientation.z = _tag.orientation.z();
-	_target_pose_world_pub->publish(world_pose_msg);
+    if (_sample_clock.record(_system_clock.now().nanoseconds(), _node.now().nanoseconds())) {
+        resetTemporalEstimator();
+        RCLCPP_WARN(_node.get_logger(), "Clock moved backwards; cleared vehicle history and delayed KF");
+    }
 }
 
-PrecisionLand::ArucoTag PrecisionLand::getTagWorld(const ArucoTag& tag)
+std::optional<int64_t> PrecisionLand::sampleStamp(uint64_t timestamp_us)
 {
-	auto vehicle_position = Eigen::Vector3d(_vehicle_local_position->positionNed().cast<double>());
-	auto vehicle_orientation = Eigen::Quaterniond(_vehicle_attitude->attitude().cast<double>());
+    if (!timestamp_us || timestamp_us > static_cast<uint64_t>(INT64_MAX / 1000)) return {};
+    const int64_t stamp_ns = static_cast<int64_t>(timestamp_us) * 1000;
+    if (!_node.get_clock()->ros_time_is_active()) {
+        const int64_t age_ns = _node.now().nanoseconds()-stamp_ns;
+        if (age_ns < 0 || age_ns > _history_ns) return {};
+        return stamp_ns;
+    }
+    return _sample_clock.toRos(stamp_ns);
+}
 
-	Eigen::Affine3d drone_transform = Eigen::Translation3d(vehicle_position) * vehicle_orientation;
-	Eigen::Affine3d tag_transform = Eigen::Translation3d(tag.position) * tag.orientation;
-	Eigen::Affine3d tag_world_transform = drone_transform * _camera_transform * tag_transform;
+void PrecisionLand::resetTemporalEstimator()
+{
+    _vehicle_history.clear();
+    _target_filter.reset();
+    _target_initialized = false;
+    _target_position.setConstant(std::numeric_limits<double>::quiet_NaN());
+    _target_velocity.setZero();
+    _pending_observations.clear();
+    _last_queued_stamp_ns.reset();
+    _last_observation_stamp_ns.reset();
+    _first_detection_stamp_ns.reset();
+    _last_detection.reset();
+    _tag = ArucoTag{};
+    _used_target_frd.reset();
+    _align_stability.reset();
+}
 
-	ArucoTag world_tag = {
-		.position = tag_world_transform.translation(),
-		.orientation = Eigen::Quaterniond(tag_world_transform.rotation()),
-		.timestamp = tag.timestamp,
-	};
+void PrecisionLand::targetObservationCallback(const pl_msgs::msg::TargetObservation::SharedPtr msg)
+{
+    if (!isActive() || _state == State::ABORTED || _state == State::FINISHED) return;
+    recordClock();
+    const int64_t stamp_ns = rclcpp::Time(msg->header.stamp).nanoseconds();
+    const int64_t now_ns = _node.now().nanoseconds();
+    if (stamp_ns < _activation_stamp_ns || stamp_ns > now_ns+kDetectionMaxGapNs || stamp_ns < now_ns-_history_ns ||
+        (_last_queued_stamp_ns && stamp_ns <= *_last_queued_stamp_ns)) {
+        ++_dropped_observations;
+        return;
+    }
+    _last_queued_stamp_ns = stamp_ns;
+    _pending_observations.push_back(msg);
+    if (_pending_observations.size() > 256) { _pending_observations.pop_front(); ++_dropped_observations; }
+    processObservations();
+}
 
-	return world_tag;
+void PrecisionLand::processObservations()
+{
+    if (!isActive() || _state == State::ABORTED || _state == State::FINISHED) {
+        _pending_observations.clear();
+        return;
+    }
+    const auto now = _node.now();
+    while (!_pending_observations.empty()) {
+        const auto msg = _pending_observations.front();
+        const int64_t stamp_ns = rclcpp::Time(msg->header.stamp).nanoseconds();
+        if (stamp_ns > now.nanoseconds()) return; // /clock can arrive just after the image bridge.
+        if (stamp_ns < now.nanoseconds()-_history_ns) {
+            _pending_observations.pop_front(); ++_dropped_observations;
+            _first_detection_stamp_ns.reset();
+            continue;
+        }
+        // Wait for telemetry on both sides of capture time, rather than extrapolating
+        // the most recent pose into the future or silently using receipt-time pose.
+        const auto pose = msg->detected ? _vehicle_history.at(stamp_ns) : std::optional<TimedVehiclePose>{};
+        if (msg->detected && !pose) {
+            if (!_vehicle_history.receivedThrough(stamp_ns)) return;
+            // Telemetry has passed this frame, but its bracket is invalid/missing.
+            _pending_observations.pop_front(); ++_dropped_observations;
+            _first_detection_stamp_ns.reset();
+            continue;
+        }
+        _pending_observations.pop_front();
+        if (_state == State::IDLE && _last_observation_stamp_ns &&
+            stamp_ns-*_last_observation_stamp_ns > kDetectionMaxGapNs) _first_detection_stamp_ns.reset();
+        _last_observation_stamp_ns = stamp_ns;
+        if (!msg->detected) { _first_detection_stamp_ns.reset(); continue; }
+        auto tag = ArucoTag{
+            .position = {msg->pose.position.x, msg->pose.position.y, msg->pose.position.z},
+            .orientation = {msg->pose.orientation.w, msg->pose.orientation.x, msg->pose.orientation.y, msg->pose.orientation.z},
+            .timestamp = rclcpp::Time(stamp_ns, _node.get_clock()->get_clock_type()),
+        };
+        if (!tag.position.allFinite() || !tag.orientation.coeffs().allFinite() ||
+            tag.orientation.squaredNorm() < 1e-12 || tag.position.z() <= 0.) {
+            _first_detection_stamp_ns.reset(); ++_dropped_observations; continue;
+        }
+        const auto world_tag = getTagWorld(tag, *pose);
+        if (!world_tag.position.allFinite() || !world_tag.orientation.coeffs().allFinite()) {
+            _first_detection_stamp_ns.reset(); ++_dropped_observations; continue;
+        }
+        if (_state == State::IDLE && !_first_detection_stamp_ns) {
+            _first_detection_stamp_ns = stamp_ns;
+            _target_filter.reset();
+        }
+        if (!_target_filter.observe(stamp_ns, world_tag.position, now.nanoseconds())) {
+            ++_dropped_observations; continue;
+        }
+        _last_detection = tag.timestamp;
+        _tag = world_tag;
+        ++_accepted_observations;
+    }
+}
+
+PrecisionLand::ArucoTag PrecisionLand::getTagWorld(const ArucoTag& tag, const TimedVehiclePose& vehicle_pose)
+{
+    const Eigen::Affine3d drone_transform = Eigen::Translation3d(vehicle_pose.position) * vehicle_pose.attitude;
+    const Eigen::Affine3d tag_transform = Eigen::Translation3d(tag.position) * tag.orientation.normalized();
+    const Eigen::Affine3d world = drone_transform * _camera_transform * tag_transform;
+    return ArucoTag{.position = world.translation(), .orientation = Eigen::Quaterniond(world.rotation()), .timestamp = tag.timestamp};
 }
 
 void PrecisionLand::predictTarget(float dt_s)
 {
-	if (!_target_initialized || dt_s <= 0.f) {
-		return;
-	}
-
-	const double dt = static_cast<double>(dt_s);
-
-	// Constant-velocity motion model: x = F x, with F = [[I, dt*I], [0, I]]
-	Eigen::Matrix<double, 6, 6> F = Eigen::Matrix<double, 6, 6>::Identity();
-	F.block<3, 3>(0, 3) = Eigen::Matrix3d::Identity() * dt;
-
-	Eigen::Matrix<double, 6, 1> x;
-	x << _target_position, _target_velocity;
-	x = F * x;
-	_target_position = x.head<3>();
-	_target_velocity = x.tail<3>();
-
-	// Process noise (discrete white-noise-acceleration model): grows P every tick to reflect
-	// that the constant-velocity assumption is only approximate (target may turn/accelerate).
-	// target_accel_noise is the assumed std-dev of that unmodeled acceleration [m/s^2].
-	const double sigma_a_sq = _param_target_accel_noise * _param_target_accel_noise;
-	Eigen::Matrix<double, 6, 6> Q = Eigen::Matrix<double, 6, 6>::Zero();
-	Q.block<3, 3>(0, 0) = Eigen::Matrix3d::Identity() * (0.25 * dt * dt * dt * dt);
-	Q.block<3, 3>(0, 3) = Eigen::Matrix3d::Identity() * (0.5 * dt * dt * dt);
-	Q.block<3, 3>(3, 0) = Eigen::Matrix3d::Identity() * (0.5 * dt * dt * dt);
-	Q.block<3, 3>(3, 3) = Eigen::Matrix3d::Identity() * (dt * dt);
-	Q *= sigma_a_sq;
-
-	_target_P = F * _target_P * F.transpose() + Q;
+    (void)dt_s; // Absolute ROS time prevents double prediction when a correction replays history.
+    _target_filter.advanceTo(_node.now().nanoseconds());
+    _target_initialized = _target_filter.initialized();
+    if (_target_initialized) {
+        _target_position = _target_filter.state().x.head<3>();
+        _target_velocity = _target_filter.state().x.tail<3>();
+    }
 }
 
-void PrecisionLand::correctTarget(const Eigen::Vector3d& measured_position_world)
+void PrecisionLand::publishTargetEstimate()
 {
-	if (!_target_initialized) {
-		// First detection: initialize state directly from the measurement. Velocity is unknown
-		// yet (zero), so give it a much larger initial uncertainty than the position.
-		_target_position = measured_position_world;
-		_target_velocity = Eigen::Vector3d::Zero();
-		_target_P = Eigen::Matrix<double, 6, 6>::Identity();
-		_target_P.block<3, 3>(0, 0) *= _param_target_pos_noise * _param_target_pos_noise;
-		_target_P.block<3, 3>(3, 3) *= 4.0;
-		_target_initialized = true;
-		return;
-	}
-
-	// Measurement model: z = H x + v, H = [I 0] (we only measure position, not velocity)
-	Eigen::Matrix<double, 3, 6> H = Eigen::Matrix<double, 3, 6>::Zero();
-	H.block<3, 3>(0, 0) = Eigen::Matrix3d::Identity();
-
-	Eigen::Matrix3d R = Eigen::Matrix3d::Identity() * (_param_target_pos_noise * _param_target_pos_noise);
-
-	Eigen::Vector3d y = measured_position_world - _target_position;             // innovation
-	Eigen::Matrix3d S = H * _target_P * H.transpose() + R;                      // innovation covariance
-	Eigen::Matrix<double, 6, 3> K = _target_P * H.transpose() * S.inverse();    // Kalman gain
-
-	Eigen::Matrix<double, 6, 1> x;
-	x << _target_position, _target_velocity;
-	x += K * y;
-	_target_position = x.head<3>();
-	_target_velocity = x.tail<3>();
-
-	_target_P = (Eigen::Matrix<double, 6, 6>::Identity() - K * H) * _target_P;
+    if (!_target_initialized || !_target_pose_world_pub->get_subscription_count()) return;
+    geometry_msgs::msg::PoseStamped msg;
+    msg.header.stamp = rclcpp::Time(_target_filter.state().stamp_ns, _node.get_clock()->get_clock_type());
+    msg.header.frame_id = "map";
+    msg.pose.position.x = _target_position.x();
+    msg.pose.position.y = _target_position.y();
+    msg.pose.position.z = _target_position.z();
+    msg.pose.orientation.w = _tag.orientation.w();
+    msg.pose.orientation.x = _tag.orientation.x();
+    msg.pose.orientation.y = _tag.orientation.y();
+    msg.pose.orientation.z = _tag.orientation.z();
+    _target_pose_world_pub->publish(msg);
 }
 
 void PrecisionLand::onActivate()
@@ -318,7 +362,11 @@ void PrecisionLand::onActivate()
 	_tag = ArucoTag{};
 	_target_position.setConstant(std::numeric_limits<double>::quiet_NaN());
 	_target_velocity.setZero();
-	_target_P.setZero();
+	_target_filter.reset();
+	_pending_observations.clear();
+	_last_queued_stamp_ns.reset();
+	_activation_stamp_ns = _node.now().nanoseconds();
+	_accepted_observations = _dropped_observations = 0;
 	_target_initialized = false;
 	_used_target_frd.reset();
 	_target_lost_prev = true;
@@ -333,6 +381,8 @@ void PrecisionLand::onActivate()
 void PrecisionLand::onDeactivate()
 {
 	_used_target_frd.reset();
+	_align_stability.reset();
+	_pending_observations.clear();
 }
 
 void PrecisionLand::updateSetpoint(float dt_s)
@@ -341,7 +391,10 @@ void PrecisionLand::updateSetpoint(float dt_s)
 	if (_state == State::ABORTED) {
 		return;
 	}
+	recordClock();
+	processObservations();
 	predictTarget(dt_s);
+	publishTargetEstimate();
 	const bool target_lost = checkTargetTimeout();
 
 	if (target_lost && !_target_lost_prev) {
@@ -398,7 +451,17 @@ void PrecisionLand::updateSetpoint(float dt_s)
 
 		auto target_position = Eigen::Vector3f(_target_position.x(), _target_position.y(), _approach_altitude);
 
-		if (positionReached(target_position)) {
+		// Total tilt of the body down axis, independent of yaw (not separate roll/pitch limits).
+		const Eigen::Quaternionf attitude = _vehicle_attitude->attitude();
+		const bool valid_attitude = attitude.coeffs().allFinite() && attitude.squaredNorm() > 1e-12f;
+		const float down_dot = valid_attitude ?
+			(attitude.normalized() * Eigen::Vector3f::UnitZ()).z() : -1.0f;
+		const float min_down_dot = std::cos(_param_align_max_tilt_deg * static_cast<float>(M_PI) / 180.0f);
+		const bool settled = valid_attitude && down_dot > min_down_dot && positionReached(target_position);
+		if (_align_stability.update(settled, _node.now().nanoseconds(),
+			static_cast<int64_t>(std::llround(static_cast<double>(_param_align_stable_duration) * 1e9)))) {
+			RCLCPP_INFO(_node.get_logger(), "ALIGN stable for %.2f s, tilt %.2f deg; descending",
+				_param_align_stable_duration, std::acos(std::clamp(down_dot, -1.0f, 1.0f)) * 180.0f / static_cast<float>(M_PI));
 			switchToState(State::APPROACH);
 		}
 
@@ -531,6 +594,7 @@ std::string PrecisionLand::stateName(State state)
 
 void PrecisionLand::switchToState(State state)
 {
+	_align_stability.reset();
 	RCLCPP_INFO(_node.get_logger(), "Switching to %s", stateName(state).c_str());
 	_state = state;
 }

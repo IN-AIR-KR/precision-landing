@@ -22,6 +22,9 @@
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/quaternion.hpp>
 #include <vector>
+#include "ContinuousCondition.hpp"
+#include "TimedVehicleState.hpp"
+#include "DelayedTargetFilter.hpp"
 
 class PrecisionLand : public px4_ros2::ModeBase
 {
@@ -63,14 +66,18 @@ private:
 	std::vector<std::shared_ptr<rmw_request_id_t>> _start_requests;
 
 
-	ArucoTag getTagWorld(const ArucoTag& tag);
+	ArucoTag getTagWorld(const ArucoTag& tag, const TimedVehiclePose& vehicle_pose);
+	void recordClock();
+	std::optional<int64_t> sampleStamp(uint64_t timestamp_us);
+	void resetTemporalEstimator();
+	void processObservations();
+	void publishTargetEstimate();
 
 	// Target Kalman filter: constant-velocity model of the (possibly moving) landing target in the
 	// world/NED frame. predictTarget() runs every control tick regardless of detections, so the
 	// estimate keeps advancing smoothly through brief gaps where the tag isn't visible.
 	// correctTarget() runs whenever a new /pl/target_observation detection arrives.
 	void predictTarget(float dt_s);
-	void correctTarget(const Eigen::Vector3d& measured_position_world);
 
 	Eigen::Vector2f calculateVelocitySetpointXY(float dt_s);
 	bool checkTargetTimeout();
@@ -104,6 +111,19 @@ private:
 	std::optional<int64_t> _first_detection_stamp_ns;
 	std::optional<int64_t> _last_observation_stamp_ns;
 	std::optional<rclcpp::Time> _last_detection;
+	ContinuousCondition _align_stability;
+	SampleClock _sample_clock;
+	VehicleStateHistory _vehicle_history;
+	rclcpp::Clock _system_clock{RCL_SYSTEM_TIME};
+	rclcpp::TimerBase::SharedPtr _clock_timer;
+	std::deque<pl_msgs::msg::TargetObservation::SharedPtr> _pending_observations;
+	std::optional<int64_t> _last_queued_stamp_ns;
+	std::optional<std::pair<uint8_t, uint8_t>> _position_reset;
+	std::optional<uint8_t> _attitude_reset;
+	int64_t _activation_stamp_ns = 0;
+	int64_t _history_ns = 2'000'000'000LL;
+	bool _param_target_delayed_update = true;
+	uint64_t _accepted_observations = 0, _dropped_observations = 0;
 
 	ArucoTag _tag;
 	float _approach_altitude = {};
@@ -113,7 +133,7 @@ private:
 	// State vector order is [px, py, pz, vx, vy, vz].
 	Eigen::Vector3d _target_position = Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());
 	Eigen::Vector3d _target_velocity = Eigen::Vector3d::Zero();
-	Eigen::Matrix<double, 6, 6> _target_P = Eigen::Matrix<double, 6, 6>::Zero();
+	DelayedTargetFilter _target_filter;
 	bool _target_initialized = false;
 	std::optional<Eigen::Vector3d> _used_target_frd;
 
@@ -130,6 +150,8 @@ private:
 	float _param_target_timeout = {};
 	float _param_delta_position = {};
 	float _param_delta_velocity = {};
+	float _param_align_stable_duration = {};
+	float _param_align_max_tilt_deg = {};
 	float _param_target_accel_noise = {};
 	float _param_target_pos_noise = {};
 
