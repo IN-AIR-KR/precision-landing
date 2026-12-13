@@ -13,7 +13,7 @@
 <div id="app">
   <aside id="sidebar">
     <div class="side-head">
-      <div class="brand">Precision Landing Flight Analyzer</div>
+      <div class="brand">Precision Landing<br>Flight Analyzer</div>
     </div>
     <ul id="rec-list"></ul>
   </aside>
@@ -59,14 +59,14 @@
         </div>
         <section id="scene-pane" aria-label="3D 비행 뷰">
           <div class="vp-head">
-            <label>보기 중심
+            <label>카메라 중심
               <select id="scene-center">
                 <option value="origin">원점</option>
-                <option value="drone">드론 따라가기</option>
+                <option value="drone">드론</option>
               </select>
             </label>
             <label class="scene-camera" title="CameraInfo 화각을 ARM 높이 평면 또는 최대 100m까지 표시합니다. 지형과 가림은 반영하지 않습니다.">
-              <input id="scene-fov" type="checkbox" checked> 카메라 시야
+              <input id="scene-fov" type="checkbox" checked> 카메라 FOV 표시
             </label>
           </div>
           <div id="scene-host"></div>
