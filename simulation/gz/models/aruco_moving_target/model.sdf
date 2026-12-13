@@ -55,10 +55,14 @@
           </plane>
         </geometry>
         <material>
+          <!-- Printed paper: keep the white margin brighter than its backing. -->
+          <ambient>1 1 1 1</ambient>
           <diffuse>1 1 1 1</diffuse>
-          <specular>0.4 0.4 0.4 1</specular>
+          <specular>0 0 0 1</specular>
           <pbr>
             <metal>
+              <metalness>0</metalness>
+              <roughness>1</roughness>
               <albedo_map>model://aruco_moving_target/arucotag.png</albedo_map>
             </metal>
           </pbr>
