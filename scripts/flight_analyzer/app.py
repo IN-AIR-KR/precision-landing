@@ -25,7 +25,6 @@ state = {"root": None}
 _cache = OrderedDict()                 # (경로, mtime, 크기) → 로드 결과. 최근 4개만 유지
 _cache_lock = threading.Lock()
 
-
 def camera_mount(config_text):
     """Read the flight's saved optical-to-body FRD transform, never current config."""
     try:
@@ -79,6 +78,17 @@ def _record_path(rec_id: str) -> Path:
     if not p.exists():
         abort(404, f"기록 없음: {rec_id}")
     return p
+
+
+def start_altitude_metadata(metadata):
+    """Read declared/recorded height only; never infer it by opening a bag."""
+    for key, reference in [('start_altitude_m', metadata.get('start_altitude_reference', 'takeoff')),
+                           ('height_above_target_m', 'target'), ('takeoff_altitude_m', 'takeoff')]:
+        value = metadata.get(key)
+        if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            source = metadata.get('start_altitude_source', 'command') if key == 'start_altitude_m' else 'command'
+            return value, source, reference
+    return None, None, None
 
 
 def _records(root: Path) -> list:
@@ -152,12 +162,7 @@ def _records(root: Path) -> list:
         speed = metadata.get("target_speed_mps")
         if motion != "moving" or type(speed) not in (int, float) or not math.isfinite(speed):
             speed = None
-        altitude = metadata.get("takeoff_altitude_m")
-        if type(altitude) in (int, float) and math.isfinite(altitude) and altitude >= 0:
-            altitude_source = "command"
-        else:
-            altitude = bag_reader.landing_start_altitude(d)
-            altitude_source = "recorded" if altitude is not None else None
+        altitude, altitude_source, altitude_reference = start_altitude_metadata(metadata)
         out.append({
             "id": "." if d == root else d.relative_to(root).as_posix(),
             "name": d.name,
@@ -168,6 +173,7 @@ def _records(root: Path) -> list:
             "target_speed_mps": speed,
             "start_altitude_m": altitude,
             "start_altitude_source": altitude_source,
+            "start_altitude_reference": altitude_reference,
             "controller": controller if controller in ("pid", "mpc", "pampc", "chao_mpc") else None,
         })
     out.sort(key=lambda r: r["name"], reverse=True)   # <YYYYmmdd_HHMMSS> → 최신이 위

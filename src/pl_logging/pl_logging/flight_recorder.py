@@ -7,9 +7,10 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import time
 
 import rclpy
-from px4_msgs.msg import VehicleStatus
+from px4_msgs.msg import VehicleStatus, VehicleLocalPosition
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -52,10 +53,17 @@ class FlightRecorder(Node):
         self.armed = False
         self.process = None
         self.output = None
+        self.status_seen = False
+        self.position_sample = self.arm_reference = None
+        self.control_active = False
 
         version = getattr(VehicleStatus, 'MESSAGE_VERSION', 0)
         topic = '/fmu/out/vehicle_status' + (f'_v{version}' if version else '')
         self.create_subscription(VehicleStatus, topic, self.on_status, qos_profile_sensor_data)
+        position_version = getattr(VehicleLocalPosition, 'MESSAGE_VERSION', 0)
+        position_topic = '/fmu/out/vehicle_local_position' + (f'_v{position_version}' if position_version else '')
+        self.create_subscription(VehicleLocalPosition, position_topic, self.on_position, qos_profile_sensor_data)
+        self.create_subscription(String, '/pl/control/status', self.on_control, qos_profile_sensor_data)
         if profile in ('sim', 'hitl'):
             self.create_subscription(
                 String, '/pl/flight_test/metadata', self.on_test_metadata,
@@ -66,15 +74,42 @@ class FlightRecorder(Node):
 
     def on_status(self, msg):
         armed = msg.arming_state == VehicleStatus.ARMING_STATE_ARMED
+        had_status, self.status_seen = self.status_seen, True
         if armed == self.armed:
             return
         self.armed = armed
         if armed:
+            self.arm_reference = (self.position_sample if had_status and self.position_sample
+                                  and time.monotonic()-self.position_sample[2] < .5 else None)
             self.start_recording()
         else:
             self.stop_recording()
             self.output = None
             self.test_metadata = {}
+            self.arm_reference = None
+
+    def on_position(self, msg):
+        if msg.z_valid and math.isfinite(msg.z):
+            self.position_sample = (float(msg.z), int(msg.z_reset_counter), time.monotonic())
+
+    def on_control(self, message):
+        try:
+            active = json.loads(message.data).get('active') is True
+        except (ValueError, AttributeError):
+            return
+        entering, self.control_active = active and not self.control_active, active
+        if (not entering or not self.armed or 'start_altitude_m' in self.test_metadata
+                or self.arm_reference is None or self.position_sample is None):
+            return
+        z, reset, received = self.position_sample
+        initial_z, initial_reset, _ = self.arm_reference
+        altitude = initial_z-z
+        if reset != initial_reset or time.monotonic()-received > .5 or altitude < 0:
+            return
+        self.test_metadata.update(start_altitude_m=altitude, start_altitude_source='recorded',
+                                  start_altitude_reference='arm')
+        if self.output is not None:
+            self.write_metadata()
 
     def on_test_metadata(self, message):
         try:
@@ -93,6 +128,16 @@ class FlightRecorder(Node):
         altitude = data.get('takeoff_altitude_m')
         if type(altitude) in (int, float) and math.isfinite(altitude) and altitude >= 0:
             self.test_metadata['takeoff_altitude_m'] = altitude
+        clearance = data.get('height_above_target_m')
+        if type(clearance) in (int, float) and math.isfinite(clearance) and clearance > 0:
+            self.test_metadata['height_above_target_m'] = clearance
+        start_altitude = data.get('start_altitude_m', clearance if clearance is not None else altitude)
+        if type(start_altitude) in (int, float) and math.isfinite(start_altitude) and start_altitude >= 0:
+            reference = data.get('start_altitude_reference', 'target' if clearance is not None else 'takeoff')
+            if reference not in ('target', 'takeoff'):
+                reference = 'target' if clearance is not None else 'takeoff'
+            self.test_metadata.update(start_altitude_m=start_altitude, start_altitude_source='command',
+                                      start_altitude_reference=reference)
         if self.output is not None:
             self.write_metadata()
 

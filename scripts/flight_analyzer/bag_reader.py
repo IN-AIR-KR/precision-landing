@@ -197,63 +197,6 @@ def relative_ground_truth(vehicle_rows, marker_rows):
     return result
 
 
-def landing_start_altitude(record: Path) -> float | None:
-    """Estimate mode-entry height above the first valid recorded local Z.
-
-    Read only mode status and a few position messages, never video or the full bag.
-    A local-Z reset makes this difference invalid, so leave the tag unavailable.
-    """
-    try:
-        store = typestore()
-        first_position = None
-        activation = None
-        databases = find_db3(record)
-        for db in databases:
-            with closing(_connect(db)) as con:
-                topics = list(con.execute('SELECT id,name,type FROM topics'))
-                for tid, name, ty in topics:
-                    if name == '/pl/control/status':
-                        for stamp, data in con.execute(
-                                'SELECT timestamp,data FROM messages WHERE topic_id=? ORDER BY timestamp', (tid,)):
-                            if json.loads(store.deserialize_cdr(bytes(data), ty).data).get('active'):
-                                activation = stamp if activation is None else min(activation, stamp)
-                                break
-                    if name == '/fmu/out/vehicle_local_position' or name.startswith('/fmu/out/vehicle_local_position_v'):
-                        for stamp, data in con.execute(
-                                'SELECT timestamp,data FROM messages WHERE topic_id=? ORDER BY timestamp', (tid,)):
-                            msg = store.deserialize_cdr(bytes(data), ty)
-                            if msg.z_valid and math.isfinite(msg.z):
-                                if first_position is None or stamp < first_position[0]:
-                                    first_position = (stamp, msg)
-                                break
-        if activation is None or first_position is None:
-            return None
-        nearest = None
-        for db in databases:
-            with closing(_connect(db)) as con:
-                for tid, name, ty in con.execute('SELECT id,name,type FROM topics'):
-                    if name != '/fmu/out/vehicle_local_position' and not name.startswith('/fmu/out/vehicle_local_position_v'):
-                        continue
-                    for stamp, data in con.execute(
-                            'SELECT timestamp,data FROM messages WHERE topic_id=? AND timestamp BETWEEN ? AND ? '
-                            'ORDER BY ABS(timestamp-?)',
-                            (tid, activation-500_000_000, activation+500_000_000, activation)):
-                        msg = store.deserialize_cdr(bytes(data), ty)
-                        if msg.z_valid and math.isfinite(msg.z):
-                            if nearest is None or abs(stamp-activation) < abs(nearest[0]-activation):
-                                nearest = (stamp, msg)
-                            break
-        if nearest is None or first_position[0] > activation:
-            return None
-        start, entry = first_position[1], nearest[1]
-        if start.z_reset_counter != entry.z_reset_counter:
-            return None
-        return float(start.z-entry.z)
-    except Exception:
-        # Broken/incompatible old bags still belong in the record list.
-        return None
-
-
 def load_record(record: Path) -> dict:
     """기록 하나를 토픽별 열(column) 데이터로 읽는다.
 

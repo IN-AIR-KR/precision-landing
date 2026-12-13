@@ -170,9 +170,10 @@ function renderRecords() {
       const tag = document.createElement("span");
       tag.classList.add("record-tag", kind);
       tag.textContent = label;
-      if (kind === "altitude") tag.title = r.start_altitude_source === "command"
-        ? "시험에서 지정한 이륙 고도(상승량)"
-        : "정밀착륙 모드 진입 시 로컬 고도 − 기록 시작 시 로컬 고도. 해발·지상고가 아닌 추정 상승량";
+      if (kind === "altitude") tag.title = r.start_altitude_reference === "target"
+        ? "시험에서 지정한 마커 평면 위 출발 고도"
+        : r.start_altitude_source === "command" ? "시험에서 지정한 이륙 고도(상승량)"
+        : "녹화 중 저장한 정밀착륙 모드 진입 시 ARM 기준 추정 상승량";
       sub.appendChild(tag);
     }
     const parts = [
