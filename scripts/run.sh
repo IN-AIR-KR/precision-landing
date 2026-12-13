@@ -9,7 +9,7 @@ case "$SIM_WORLD" in
   aruco)
     default_spawn_pose="-1.0,0,0"
     ;;
-  aruco_moving)
+  aruco_moving|starex_moving)
     default_spawn_pose="0,0,0"
     ;;
   *) echo "Unsupported SIM_WORLD: $SIM_WORLD" >&2; exit 1 ;;

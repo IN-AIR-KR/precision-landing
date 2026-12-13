@@ -31,6 +31,8 @@ parser.add_argument('--image-transport', choices=['raw', 'compressed'], default=
 parser.add_argument('--speed', type=float, default=0.3)
 parser.add_argument('--takeoff-altitude', type=float, default=2.5,
                     help='SITL takeoff height above the initial local position, in meters')
+parser.add_argument('--height-above-target', type=float,
+                    help='Instead set departure height above the recorded marker plane, in meters')
 parser.add_argument('--rear-approach-distance', type=float, default=0.,
                     help='Start target this many meters behind the +X-facing drone, then approach after mode activation')
 parser.add_argument('--output', type=Path, default=Path('.run/moving-flight.jsonl'))
@@ -43,6 +45,8 @@ if not math.isfinite(args.speed):
     parser.error('--speed must be finite')
 if not math.isfinite(args.takeoff_altitude) or args.takeoff_altitude < 2.5:
     parser.error('--takeoff-altitude must be finite and at least 2.5 m')
+if args.height_above_target is not None and (not math.isfinite(args.height_above_target) or args.height_above_target < 2.5):
+    parser.error('--height-above-target must be finite and at least 2.5 m')
 if not math.isfinite(args.rear_approach_distance) or args.rear_approach_distance < 0:
     parser.error('--rear-approach-distance must be finite and nonnegative')
 root = Path(__file__).resolve().parents[2]
@@ -55,8 +59,8 @@ assert runtime.name == 'px4-rootfs' and runtime.is_relative_to(root), 'Expected 
 px4_environment = Path(f'/proc/{pids[0]}/environ').read_bytes().split(b'\0')
 world = next((entry.partition(b'=')[2].decode() for entry in px4_environment
               if entry.startswith(b'PX4_GZ_WORLD=')), os.environ.get('SIM_WORLD', 'aruco_moving'))
-if args.rear_approach_distance and (world != 'aruco_moving' or args.speed <= 0):
-    parser.error('Rear approach requires aruco_moving and positive target speed along world +X')
+if args.rear_approach_distance and (world not in ('aruco_moving', 'starex_moving') or args.speed <= 0):
+    parser.error('Rear approach requires a moving-target world and positive target speed along world +X')
 os.environ.setdefault('ROS_DOMAIN_ID', '42')
 os.environ.setdefault('GZ_PARTITION', 'precision_landing')
 stop = threading.Event()
@@ -78,13 +82,18 @@ node = rclpy.create_node('precision_flight_test')
 metadata_pub = node.create_publisher(
     String, '/pl/flight_test/metadata', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
 commanded_speed = 0.0 if world == 'aruco' else args.speed
-metadata_pub.publish(String(data=json.dumps({
+test_metadata = {
     'world': world,
     'target_motion': 'moving' if commanded_speed else 'stationary',
     'target_speed_mps': commanded_speed,
     'takeoff_altitude_m': args.takeoff_altitude,
+    'start_altitude_m': args.height_above_target if args.height_above_target is not None else args.takeoff_altitude,
+    'start_altitude_source': 'command',
+    'start_altitude_reference': 'target' if args.height_above_target is not None else 'takeoff',
     'rear_approach_distance_m': args.rear_approach_distance,
-})))
+    'height_above_target_m': args.height_above_target,
+}
+metadata_pub.publish(String(data=json.dumps(test_metadata)))
 state = {'tags': 0, 'images': 0}
 handover = {'both_frames': 0, 'blend_frames': 0, 'small_frames': 0, 'finished': False,
             'unapproved_small_used': 0}
@@ -101,10 +110,10 @@ def marker_truth(m):
         dt = stamp - last_marker_truth[0]
         state['target_measured_speed_mps'] = math.hypot(p.x-last_marker_truth[1], p.y-last_marker_truth[2]) / dt
     last_marker_truth = (stamp, p.x, p.y)
-    state.update(target_truth_x=p.x, target_truth_y=p.y)
+    state.update(target_truth_x=p.x, target_truth_y=p.y, target_truth_z=p.z)
 def vehicle_truth(m):
     p = m.pose.position
-    state.update(vehicle_truth_x=p.x, vehicle_truth_y=p.y)
+    state.update(vehicle_truth_x=p.x, vehicle_truth_y=p.y, vehicle_truth_z=p.z)
     q = m.pose.orientation
     state['vehicle_truth_yaw'] = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
 def position(m):
@@ -200,6 +209,7 @@ try:
                     touchdown_truth = {
                         'dx_m': state['vehicle_truth_x']-state['target_truth_x'],
                         'dy_m': state['vehicle_truth_y']-state['target_truth_y'],
+                        'dz_m': state['vehicle_truth_z']-state['target_truth_z'],
                         'target_speed_mps': state.get('target_measured_speed_mps'),
                     }
                     state['touchdown_truth'] = touchdown_truth
@@ -210,6 +220,11 @@ try:
                 print('Ground request rejected: ' + rejected.result().message, flush=True)
                 mode_id = int(re.search(r'mode=(\d+)', rejected.result().message)[1])
                 takeoff_reference_z = state['z']
+                if args.height_above_target is not None:
+                    assert 'target_truth_z' in state and 'vehicle_truth_z' in state, 'Missing target/vehicle height'
+                    args.takeoff_altitude = state['target_truth_z'] + args.height_above_target - state['vehicle_truth_z']
+                    test_metadata['takeoff_altitude_m'] = args.takeoff_altitude
+                    metadata_pub.publish(String(data=json.dumps(test_metadata)))
                 subprocess.run([str(binary.parent / 'px4-param'), 'set', 'MIS_TAKEOFF_ALT',
                                 str(args.takeoff_altitude)], check=True)
                 subprocess.run([str(binary.parent / 'px4-commander'), 'takeoff'], check=True)
@@ -236,6 +251,10 @@ try:
                         behind = state['target_truth_x']-state['vehicle_truth_x']
                         assert behind < -args.rear_approach_distance + .5, 'Target was not behind the waiting drone'
                         assert state.get('relative_altitude_m', 0) >= args.takeoff_altitude-.2
+                        if args.height_above_target is not None:
+                            clearance = state['vehicle_truth_z'] - state['target_truth_z']
+                            assert abs(clearance - args.height_above_target) < .3, 'Departure height above target differs'
+                            state['departure_height_above_target_m'] = clearance
                         print('Rear approach started: ' + json.dumps({
                             'relative_x_m': behind, 'altitude_m': state['relative_altitude_m'],
                             'fsm': state.get('fsm'), 'target_speed_mps': args.speed}), flush=True)
@@ -300,5 +319,9 @@ if args.require_pad_landing:
     print('Touchdown ground truth: ' + json.dumps(touchdown_truth), flush=True)
     assert touchdown_truth is not None, 'Missing simulator ground truth at touchdown'
     assert abs(touchdown_truth['dx_m']) < .5 and abs(touchdown_truth['dy_m']) < .5, 'Touchdown was outside the pad center area'
+    if world == 'starex_moving':
+        # x500 model origin is below base_link; its skids rest ~13 mm above
+        # that origin. The marker plane is 3 mm above the roof collider.
+        assert -.08 < touchdown_truth['dz_m'] < .08, 'Expected vehicle contact on the roof, not on the ground'
     assert touchdown_truth['target_speed_mps'] is not None and abs(touchdown_truth['target_speed_mps'] - abs(commanded_speed)) < max(.1, abs(commanded_speed)*.1), 'Measured pad speed did not match the command'
 print(f'PASS: landing and automatic disarm (target speed {args.speed} m/s)', flush=True)

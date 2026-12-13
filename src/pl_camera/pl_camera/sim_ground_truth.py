@@ -16,6 +16,7 @@ class SimGroundTruth(Node):
         marker_model, self.marker_height = {
             'aruco': ('arucotag', 0.0),
             'aruco_moving': ('aruco_moving_target', 0.103),
+            'starex_moving': ('aruco_moving_target', 1.928),
         }[world]
         self.marker_model = marker_model
         self.vehicle_model = self.get_parameter('vehicle_model').value

@@ -43,12 +43,12 @@ case "${1:-shell}" in
     tunnel_pid=$!
     worlds="$(docker exec "$container" gz service -s /gazebo/worlds \
       --reqtype gz.msgs.Empty --reptype gz.msgs.StringMsg_V --timeout 5000 --req '')"
-    if [[ "$worlds" != *'data: "aruco_moving"'* ]]; then
+    if [[ "$worlds" != *"data: \"${SIM_WORLD:-aruco_moving}\""* ]]; then
       echo 'Mac Gazebo is unreachable. Start mac_gazebo.sh and enable Docker Desktop host networking.' >&2
       echo "$worlds" >&2
       exit 1
     fi
-    docker exec -i -e PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-1.0,0,0.3}" \
+    docker exec -i -e SIM_WORLD="${SIM_WORLD:-aruco_moving}" -e PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-1.0,0,0.3}" \
       "$container" bash -lc 'export PX4_DDS_AGENT_IP=$(hostname -I | awk "{print \$1}"); exec ./scripts/run.sh enable_gazebo_viz:=false "$@"' bash "$@"
     ;;
   test)
