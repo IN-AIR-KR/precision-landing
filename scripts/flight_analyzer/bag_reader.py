@@ -154,6 +154,27 @@ def flatten_json(value, prefix=""):
 
 
 
+def sample_timeline(items, clock_rows, t0):
+    """Map captured simulation stamps onto playback time, not pose receipt time."""
+    clock = []
+    for received, flat in clock_rows:
+        stamp = int(flat['clock_sec']) * 1_000_000_000 + int(flat['clock_nanosec'])
+        if clock and stamp < clock[-1][0]:
+            return None  # A reset needs explicit epoch handling; don't invent one.
+        if not clock or stamp > clock[-1][0]:
+            clock.append((stamp, (received-t0)/1e9))
+    if len(clock) < 2:
+        return None
+    result = []
+    times = [point[0] for point in clock]
+    playback = [point[1] for point in clock]
+    for _, flat in items:
+        stamp = flat.get('source_stamp_ns')
+        result.append(float(np.interp(stamp, times, playback))
+                      if stamp is not None and 0 < stamp and times[0] <= stamp <= times[-1] else None)
+    return result
+
+
 def relative_ground_truth(vehicle_rows, marker_rows):
     """Pair Gazebo samples by their shared source stamp and rotate ENU into body FRD."""
     vehicles = {row["source_stamp_ns"]: row for _, row in vehicle_rows}
@@ -328,6 +349,10 @@ def load_record(record: Path) -> dict:
             "fields": num,
             "strings": strs,
         }
+        if name in ('/pl/sim/marker_pose', '/pl/sim/vehicle_pose'):
+            sample_t = sample_timeline(items, rows.get('/clock', []), t0)
+            if sample_t is not None:
+                out_topics[name]['sample_t'] = sample_t
     hud_frames = sorted(frames)
     if hud_frames:
         timestamps["viz"] = [t for t, _, _ in hud_frames]

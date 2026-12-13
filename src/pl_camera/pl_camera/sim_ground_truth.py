@@ -29,17 +29,22 @@ class SimGroundTruth(Node):
                                  qos_profile_sensor_data)
 
     def on_poses(self, msg):
-        stamp = self.get_clock().now()
-        if self.last_stamp is not None and 0 <= (stamp - self.last_stamp).nanoseconds < 50_000_000:
-            return
-        models = {tf.child_frame_id: tf.transform for tf in msg.transforms}
+        models = {tf.child_frame_id: tf for tf in msg.transforms}
         marker = models.get(self.marker_model)
         vehicle = models.get(self.vehicle_model)
         if marker is None or vehicle is None:
             return
+        stamp = rclpy.time.Time.from_msg(marker.header.stamp)
+        vehicle_stamp = rclpy.time.Time.from_msg(vehicle.header.stamp)
+        if stamp.nanoseconds <= 0 or stamp != vehicle_stamp:
+            self.get_logger().warning('Ignoring Gazebo poses with missing or mismatched sample stamps',
+                                      throttle_duration_sec=5.0)
+            return
+        if self.last_stamp is not None and 0 <= (stamp - self.last_stamp).nanoseconds < 50_000_000:
+            return
         self.last_stamp = stamp
-        self.publish_pose(self.marker_pub, marker, stamp, self.marker_height)
-        self.publish_pose(self.vehicle_pub, vehicle, stamp, 0.0)
+        self.publish_pose(self.marker_pub, marker.transform, stamp, self.marker_height)
+        self.publish_pose(self.vehicle_pub, vehicle.transform, stamp, 0.0)
 
     @staticmethod
     def publish_pose(publisher, transform, stamp, height):

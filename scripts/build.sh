@@ -12,6 +12,9 @@ case "$profile" in
   hitl_jetson) packages=(pl_bringup pl_control pl_detection pl_viz) ;;
   *) echo 'Usage: ./scripts/build.sh [sim|sim_mpc|real|real_mpc|hitl_pc|hitl_jetson]' >&2; exit 1 ;;
 esac
+if [[ "$profile" == sim || "$profile" == sim_mpc || "$profile" == hitl_pc ]]; then
+  bash "$PRECISION_ROOT/scripts/apply_sim_patches.sh"
+fi
 colcon build --base-paths src --packages-up-to "${packages[@]}" \
   --parallel-workers "${COLCON_PARALLEL_WORKERS:-2}" --allow-overriding ros_gz_bridge \
   --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release

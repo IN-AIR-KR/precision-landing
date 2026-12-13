@@ -1,0 +1,16 @@
+diff --git a/ros_gz_bridge/src/convert/tf2_msgs.cpp b/ros_gz_bridge/src/convert/tf2_msgs.cpp
+index 8edc956..f373f58 100644
+--- a/ros_gz_bridge/src/convert/tf2_msgs.cpp
++++ b/ros_gz_bridge/src/convert/tf2_msgs.cpp
+@@ -49,6 +49,11 @@ convert_gz_to_ros(
+     geometry_msgs::msg::TransformStamped tf;
+     tf.set__child_frame_id(p.name());
+     convert_gz_to_ros(p, tf);
++    // SceneBroadcaster stamps the Pose_V envelope, not each individual Pose.
++    // Keep a per-pose stamp when provided, otherwise preserve the shared sample time.
++    if (!p.has_header() || !p.header().has_stamp()) {
++      convert_gz_to_ros(gz_msg.header().stamp(), tf.header.stamp);
++    }
+     ros_msg.transforms.push_back(tf);
+   }
+ }

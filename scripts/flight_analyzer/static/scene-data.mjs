@@ -7,11 +7,13 @@ function px4(topics, name) {
     topic.startsWith(prefix + "_v") && /^\d+$/.test(topic.slice(prefix.length + 2)))?.[1];
 }
 
-function rows(topic, keys, valid = () => true) {
-  return topic?.t.map((t, i) => {
+function rows(topic, keys, valid = () => true, useSampleTime = false) {
+  const result = topic?.t.map((received, i) => {
+    const t = useSampleTime && Number.isFinite(topic.sample_t?.[i]) ? topic.sample_t[i] : received;
     const values = keys.map((key) => topic.fields[key]?.[i]);
     return valid(topic.fields, i) && values.every(Number.isFinite) ? [t, ...values] : [t];
   }) ?? [];
+  return useSampleTime ? result.sort((a, b) => a[0] - b[0]) : result;
 }
 
 export function sample(rows, t, maxGap, interpolate = true) {
@@ -115,7 +117,7 @@ export function cameraModel(topics, recordedMount = null) {
 export function sceneData(topics, recordedMount = null) {
   const local = rows(px4(topics, "vehicle_local_position"), XYZ, (f, i) =>
     (!f.xy_valid || f.xy_valid[i] === 1) && (!f.z_valid || f.z_valid[i] === 1)).map(toEnu);
-  const gazeboVehicle = rows(topics["/pl/sim/vehicle_pose"], POSE);
+  const gazeboVehicle = rows(topics["/pl/sim/vehicle_pose"], POSE, undefined, true);
   let offset = null;
   // Align Gazebo's origin to PX4's local origin once, at the first common position.
   // A fixed offset preserves subsequent position drift in the comparison.
@@ -126,7 +128,7 @@ export function sceneData(topics, recordedMount = null) {
     offset = [e, n, u].map((v, i) => v - gazebo[i]);
     break;
   }
-  const marker = rows(topics["/pl/sim/marker_pose"], POSE);
+  const marker = rows(topics["/pl/sim/marker_pose"], POSE, undefined, true);
   const {position: origin, source: originSource} = recordingOrigin(local, px4(topics, "vehicle_status"));
   const shift = ([t, ...xyz]) => [t, ...xyz.map((v, i) => v - origin[i])];
   return {

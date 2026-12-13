@@ -40,3 +40,17 @@ class RelativeGroundTruthTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SampleTimelineTest(unittest.TestCase):
+    def test_uses_acquisition_time_despite_pose_delivery_jitter(self):
+        from bag_reader import sample_timeline
+        origin = 1_700_000_000_000_000_000
+        clock = [(origin, {'clock_sec': 10, 'clock_nanosec': 0}),
+                 (origin+100_000_000, {'clock_sec': 10, 'clock_nanosec': 100_000_000}),
+                 (origin+200_000_000, {'clock_sec': 10, 'clock_nanosec': 200_000_000})]
+        poses = [(origin+190_000_000, {'source_stamp_ns': 10_050_000_000}),
+                 (origin+195_000_000, {'source_stamp_ns': 10_150_000_000})]
+        np.testing.assert_allclose(sample_timeline(poses, clock, origin), [.05, .15])
+        self.assertIsNone(sample_timeline(poses, [], origin))
+        self.assertIsNone(sample_timeline(poses, clock[::-1], origin))
