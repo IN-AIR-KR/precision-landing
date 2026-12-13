@@ -154,6 +154,23 @@ def flatten_json(value, prefix=""):
 
 
 
+def attitude_degrees(flat):
+    """Recorded PX4 body-FRD to NED quaternion (w,x,y,z), expressed as ZYX Euler angles."""
+    missing = dict.fromkeys(('roll_deg', 'pitch_deg', 'yaw_deg'))
+    q = [flat.get(f'q_{i}') for i in range(4)]
+    if any(v is None or not math.isfinite(v) for v in q):
+        return missing
+    norm = math.hypot(*q)
+    if norm < 1e-12:
+        return missing
+    w, x, y, z = (v/norm for v in q)
+    return dict(
+        roll_deg=math.degrees(math.atan2(2*(w*x+y*z), 1-2*(x*x+y*y))),
+        pitch_deg=math.degrees(math.asin(max(-1., min(1., 2*(w*y-z*x))))),
+        yaw_deg=math.degrees(math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z))),
+    )
+
+
 def sample_timeline(items, clock_rows, t0):
     """Map captured simulation stamps onto playback time, not pose receipt time."""
     clock = []
@@ -262,6 +279,13 @@ def load_record(record: Path) -> dict:
 
     if t0 is None:
         t0 = t_end = 0
+    attitude = next((items for name, items in rows.items()
+                     if name == '/fmu/out/vehicle_attitude' or
+                     (name.startswith('/fmu/out/vehicle_attitude_v') and
+                      name.removeprefix('/fmu/out/vehicle_attitude_v').isdigit())), None)
+    if attitude:
+        rows['viewer/attitude'] = [(t, attitude_degrees(flat)) for t, flat in attitude]
+        types['viewer/attitude'] = 'derived/AttitudeDegrees'
     vehicle_truth = rows.get("/pl/sim/vehicle_pose", [])
     marker_truth = rows.get("/pl/sim/marker_pose", [])
     if vehicle_truth and marker_truth:

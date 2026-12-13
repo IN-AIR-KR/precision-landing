@@ -36,6 +36,12 @@ const PANELS = [
       { t: "/pl/sim/marker_relative_frd", f: `position_m_${i}`, label: `GT ${axis}`, color: PALETTE[i], width: 1 },
     ]),
   },
+  {
+    ...panel("Attitude", "viewer/attitude",
+      [["roll_deg", "Roll"], ["pitch_deg", "Pitch"], ["yaw_deg", "Yaw"]],
+      "Recorded PX4 attitude [deg] · FRD / NED · yaw -180 to +180°"),
+    spanGaps: false,
+  },
   panel("Estimated target position", "/pl/target_pose_world",
     [["pose_position_x", "North"], ["pose_position_y", "East"], ["pose_position_z", "Down"]], "Local NED [m]"),
   panel("Ground and vertical speed", M,
