@@ -81,7 +81,7 @@ private:
 
 	Eigen::Vector2f calculateVelocitySetpointXY(float dt_s);
 	bool checkTargetTimeout();
-	bool positionReached(const Eigen::Vector3f& target) const;
+	bool horizontalAlignmentReached(const Eigen::Vector2f& target) const;
 
 	enum class State {
 		IDLE,

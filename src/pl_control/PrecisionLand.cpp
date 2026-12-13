@@ -464,7 +464,7 @@ void PrecisionLand::updateSetpoint(float dt_s)
 		setpoint.withHorizontalVelocity(vel).withPositionZ(_approach_altitude);
 		_trajectory_setpoint->update(setpoint);
 
-		auto target_position = Eigen::Vector3f(_target_position.x(), _target_position.y(), _approach_altitude);
+		const Eigen::Vector2f target_position = _target_position.head<2>().cast<float>();
 
 		// Total tilt of the body down axis, independent of yaw (not separate roll/pitch limits).
 		const Eigen::Quaternionf attitude = _vehicle_attitude->attitude();
@@ -472,7 +472,7 @@ void PrecisionLand::updateSetpoint(float dt_s)
 		const float down_dot = valid_attitude ?
 			(attitude.normalized() * Eigen::Vector3f::UnitZ()).z() : -1.0f;
 		const float min_down_dot = std::cos(_param_align_max_tilt_deg * static_cast<float>(M_PI) / 180.0f);
-		const bool settled = valid_attitude && down_dot > min_down_dot && positionReached(target_position);
+		const bool settled = valid_attitude && down_dot > min_down_dot && horizontalAlignmentReached(target_position);
 		if (_align_stability.update(settled, _node.now().nanoseconds(),
 			static_cast<int64_t>(std::llround(static_cast<double>(_param_align_stable_duration) * 1e9)))) {
 			RCLCPP_INFO(_node.get_logger(), "ALIGN stable for %.2f s, tilt %.2f deg; descending",
@@ -571,16 +571,17 @@ bool PrecisionLand::checkTargetTimeout()
 	return false;
 }
 
-bool PrecisionLand::positionReached(const Eigen::Vector3f& target) const
+bool PrecisionLand::horizontalAlignmentReached(const Eigen::Vector2f& target) const
 {
-	auto position = _vehicle_local_position->positionNed();
-	auto velocity = _vehicle_local_position->velocityNed();
+	const Eigen::Vector2f position = _vehicle_local_position->positionNed().head<2>();
+	const Eigen::Vector2f velocity = _vehicle_local_position->velocityNed().head<2>();
 
 	const auto delta_pos = target - position;
 	// Compare against velocity relative to the target instead of absolute vehicle velocity:
 	// for a moving target (e.g. ALIGN tracking the tag), the vehicle must keep moving at the
 	// target's speed, so absolute velocity would never settle near zero.
-	const auto relative_velocity = velocity - _target_velocity.cast<float>();
+	// Vertical hold remains active, but altitude error and climb rate do not gate descent.
+	const Eigen::Vector2f relative_velocity = velocity - _target_velocity.head<2>().cast<float>();
 	return (delta_pos.norm() < _param_delta_position) && (relative_velocity.norm() < _param_delta_velocity);
 }
 
