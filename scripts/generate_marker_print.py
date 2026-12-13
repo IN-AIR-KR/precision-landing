@@ -18,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = 'aruco_DICT_7X7_250_ID35_900mm_ID228_100mm'
 SIZE = 950.0  # mm: 900 mm marker plus a 25 mm white margin on each side.
 COLS, ROWS = 4, 3
-BLEED = 5.0  # Each tile extends 5 mm past its assembly boundary.
 
 
 def draw_marker(pdf, cells):
@@ -51,7 +50,7 @@ def main():
     pdf.save()
     path = output / f'{NAME}_{COLS * ROWS}xA3.pdf'
     pdf = canvas.Canvas(str(path), pagesize=A3, pageCompression=1)
-    pdf.setTitle(f'Dual ArUco - ID35 900 mm / ID228 100 mm - {COLS * ROWS} A3 tiles')
+    pdf.setTitle(f'Dual ArUco - ID35 900 mm / ID228 100 mm - {COLS * ROWS} A3 tiles - No overlap')
     pdf.setAuthor('precision-landing')
     width, height = (value / mm for value in A3)
     tile_w, tile_h = SIZE / COLS, SIZE / ROWS
@@ -67,14 +66,13 @@ def main():
                            'A3 portrait | 100% / Actual Size | Disable Fit / Shrink')
             pdf.saveState()
             clip = pdf.beginPath()
-            clip.rect((left - BLEED) * mm, (bottom - BLEED) * mm,
-                      (tile_w + 2 * BLEED) * mm, (tile_h + 2 * BLEED) * mm)
+            clip.rect(left * mm, bottom * mm, tile_w * mm, tile_h * mm)
             pdf.clipPath(clip, stroke=0, fill=0)
             pdf.translate((left - col * tile_w) * mm,
                           (bottom - (ROWS - row - 1) * tile_h) * mm)
             draw_marker(pdf, cells)
             pdf.restoreState()
-            # Cut/registration ticks stay outside the artwork, including bleed.
+            # Cut ticks stay outside the artwork; trimmed edges meet without overlap.
             pdf.setLineWidth(0.3)
             for x in (left, left + tile_w):
                 for y in (bottom, bottom + tile_h):
@@ -85,7 +83,7 @@ def main():
                     pdf.line((x + sign_x * 6) * mm, y * mm,
                              (x + sign_x * 9) * mm, y * mm)
             pdf.setFont('Helvetica', 8)
-            pdf.drawString(10 * mm, 11 * mm, f'Assembly: {COLS} columns x {ROWS} rows | Shared overlap: 10 mm')
+            pdf.drawString(10 * mm, 11 * mm, f'Assembly: {COLS} columns x {ROWS} rows | Trim to ticks; butt edges | Overlap: 0 mm')
             pdf.drawString(10 * mm, 6 * mm, 'Final: 950 x 950 mm | Outer ID35: 900 mm | Inner ID228: 100 mm')
             # Independent scale check outside the marker area.
             x, y = (width - 60) * mm, 15 * mm
