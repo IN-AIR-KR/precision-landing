@@ -250,14 +250,23 @@ def _encode_hud(ffmpeg: str, data: dict, directory: Path) -> Path:
     lines.extend((f"file {name}", "option framerate 1000"))
     (directory / "frames.ffconcat").write_text("\n".join(lines) + "\n")
     output = directory / "hud.mp4"
-    subprocess.run([
+    command = [
         ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
         "-f", "concat", "-safe", "0", "-i", "frames.ffconcat",
-        "-an", "-vsync", "vfr", "-enc_time_base", "1:1000",
+        "-an", "-fps_mode", "vfr", "-enc_time_base", "1:1000",
         "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", output.name,
-    ], cwd=directory, check=True, capture_output=True)
+    ]
+    try:
+        subprocess.run(command, cwd=directory, check=True, capture_output=True)
+    except subprocess.CalledProcessError as error:
+        # Ubuntu 22.04's FFmpeg 4.4 predates fps_mode; FFmpeg 9 removed vsync.
+        stderr = (error.stderr or b'').decode(errors='replace')
+        if "Unrecognized option 'fps_mode'" not in stderr:
+            raise
+        command[command.index('-fps_mode')] = '-vsync'
+        subprocess.run(command, cwd=directory, check=True, capture_output=True)
     return output
 
 
