@@ -39,6 +39,7 @@ control:
     velocity_d_gain: 0.9
     max_speed_mps: 10.0
   target_estimation:
+    px4_sample_clock: system # PX4 UXRCE_DDS_SYNCT=1; Agent runs on this Jetson.
     delayed_update: true # false: capture-time geometry with ordinary current-time KF correction.
     history_s: 2.0 # Pose interpolation and delayed-measurement replay window.
     timeout_s: 7.0

@@ -17,6 +17,8 @@ from pl_bringup.recording import recorder, recording_arguments
 def setup(context, controller_package):
     config = yaml.safe_load(Path(LaunchConfiguration('config').perform(context)).read_text())
     controller = control_parameters(config['control'])
+    if controller['px4_sample_clock'] != 'ros':
+        raise ValueError('Gazebo SITL requires px4_sample_clock=ros and PX4 UXRCE_DDS_SYNCT=0')
     world = LaunchConfiguration('world').perform(context) or 'aruco_moving'
     size = LaunchConfiguration('marker_size').perform(context)
     detection = dict(config['detection'], optical_frame='camera_frame')
@@ -29,9 +31,6 @@ def setup(context, controller_package):
         controller['hover_thrust'] = mpc.get('hover_thrust', 0.745)
     if controller_package == 'pl_fsc_mpc' and world == 'aruco':
         controller['stationary_target'] = True
-    camera = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(str(Path(get_package_share_directory('pl_camera'))/'launch/camera_sim.launch.py')),
-        launch_arguments={'world': world}.items())
     agent = ExecuteProcess(cmd=['MicroXRCEAgent', 'udp4', '-p', str(config['px4']['udp']['port'])],
                            output='screen', condition=IfCondition(LaunchConfiguration('start_agent')))
     nodes = [agent,
@@ -40,6 +39,9 @@ def setup(context, controller_package):
              parameters=[controller])]
     viz = LaunchConfiguration('enable_gazebo_viz').perform(context)
     enable_gazebo_viz = viz == 'true' if viz else config['viz']['gazebo']
+    camera = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(str(Path(get_package_share_directory('pl_camera'))/'launch/camera_sim.launch.py')),
+        launch_arguments={'world': world, 'debug_bridge': str(enable_gazebo_viz).lower()}.items())
     camera_actions = [camera]
     if enable_gazebo_viz:
         camera_actions.append(Node(package='pl_viz', executable='tag_pose_visualizer',

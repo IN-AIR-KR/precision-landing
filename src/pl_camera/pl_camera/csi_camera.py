@@ -130,6 +130,8 @@ def load_camera_info(path, width, height, frame_id, logger, *, calibration_json=
 class CsiCamera(Node):
     def __init__(self, name='csi_camera', **kwargs):
         super().__init__(name, **kwargs)
+        if self.get_parameter('use_sim_time').value:
+            raise ValueError('CSI capture requires Jetson system time (use_sim_time=false)')
         defaults = {
             'sensor_id': 0, 'width': 1920, 'height': 1080, 'fps': 30.0,
             'sensor_mode': -1,          # -1 lets Argus choose from the requested caps

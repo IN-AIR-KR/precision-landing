@@ -56,6 +56,7 @@ fi
 export PX4_RUN_DIR="$RUN_LOG_DIR/px4-rootfs"
 mkdir -p "$PX4_RUN_DIR"
 setsid env PX4_GZ_STANDALONE=1 PX4_SYS_AUTOSTART=4014 PX4_SIM_MODEL=gz_x500_mono_cam_down \
+  PX4_PARAM_UXRCE_DDS_SYNCT=0 \
   GZ_IP="${GZ_IP:-127.0.0.1}" PX4_GZ_WORLD="$SIM_WORLD" \
   PX4_GZ_MODEL_POSE="${PX4_GZ_MODEL_POSE:-$default_spawn_pose}" \
   "$PX4_DIR/build/px4_sitl_default/bin/px4" -d \
@@ -74,13 +75,14 @@ if ! grep -q 'Startup script returned successfully' "$RUN_LOG_DIR/px4.log"; then
   echo "PX4 startup timed out. Check $RUN_LOG_DIR/px4.log." >&2
   exit 1
 fi
-# Docker Desktop's host networking can lose replies to connected UDP loopback
-# sockets. Keep PX4/Agent traffic on the Linux address when supplied by bringup.
-if [[ -n "${PX4_DDS_AGENT_IP:-}" ]]; then
-  "$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" stop
-  "$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" start \
-    -t udp -h "$PX4_DDS_AGENT_IP" -p "${PX4_DDS_AGENT_PORT:-8888}"
-fi
+# GZ already drives PX4 HRT and ROS /clock. Retain that common sample epoch:
+# syncing to the Agent wall clock drifts whenever the simulation rate changes.
+"$PX4_DIR/build/px4_sitl_default/bin/px4-param" set UXRCE_DDS_SYNCT 0
+"$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" stop
+# Docker Desktop can lose connected UDP loopback replies; use its Linux address
+# when supplied, otherwise keep the normal local Agent address.
+"$PX4_DIR/build/px4_sitl_default/bin/px4-uxrce_dds_client" start \
+  -t udp -h "${PX4_DDS_AGENT_IP:-127.0.0.1}" -p "${PX4_DDS_AGENT_PORT:-8888}"
 setsid ros2 launch pl_bringup "${BRINGUP_LAUNCH:-sim.launch.py}" config:="${BRINGUP_CONFIG:-$PRECISION_ROOT/install/pl_bringup/share/pl_bringup/config/sim.yaml}" world:="$SIM_WORLD" "$@" > "$RUN_LOG_DIR"/ros.log 2>&1 &
 pids+=("$!")
 required_pids+=("$!")

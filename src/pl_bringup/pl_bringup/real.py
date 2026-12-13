@@ -11,7 +11,7 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.logging import launch_config
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from pl_bringup.parameters import control_parameters
 from pl_bringup.recording import recorder, recording_arguments
 from pl_bringup.real_vision import vision_nodes
@@ -45,6 +45,8 @@ def setup(context, controller_package):
     config_yaml = config_path.read_text(encoding='utf-8')
     config = yaml.safe_load(config_yaml)
     controller = control_parameters(config['control'])
+    if controller['px4_sample_clock'] != 'system':
+        raise ValueError('Real flight requires px4_sample_clock=system and PX4 UXRCE_DDS_SYNCT=1')
     if controller_package == 'pl_rpg_mpc':
         from pl_bringup.parameters import real_mpc_parameters
         controller.update(real_mpc_parameters(config))
@@ -63,6 +65,7 @@ def setup(context, controller_package):
 
 def real_launch(controller_package):
     return LaunchDescription([
+        SetParameter(name='use_sim_time', value=False),
         *recording_arguments(),
         DeclareLaunchArgument('config', default_value=str(
             Path(get_package_share_directory('pl_bringup')) / 'config/real.yaml')),

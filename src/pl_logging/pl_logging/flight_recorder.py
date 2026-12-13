@@ -18,12 +18,12 @@ from std_msgs.msg import String
 
 # Match both the unversioned (Humble/PX4 v1.16) and versioned PX4 DDS topics.
 TOPIC_FILTER = (
-    r'^(/pl/(control/status|detection/status|monitor/(status|image/compressed))'
+    r'^(/clock|/pl/(control/status|detection/status|monitor/(status|image/compressed))'
     r'|/pl/sim/(marker_pose|vehicle_pose)'
     r'|/pl/camera/camera_info'
     r'|/pl/(target_observation|target_pose_world)'
     r'|/fmu/out/(vehicle_status|vehicle_land_detected|vehicle_local_position|'
-    r'vehicle_attitude|vehicle_gps_position|battery_status|vehicle_command_ack)(_v[0-9]+)?'
+    r'vehicle_attitude|vehicle_gps_position|battery_status|vehicle_command_ack|timesync_status)(_v[0-9]+)?'
     r'|/fmu/in/(trajectory_setpoint|vehicle_rates_setpoint|vehicle_command)(_v[0-9]+)?)$'
 )
 

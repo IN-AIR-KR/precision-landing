@@ -55,6 +55,20 @@ localhost TCP 19999로 중계한다. Mac은 UDP 10317/10318, Docker는 11317/113
 Transport의 TCP 연결로 직접 전송된다. PX4와 DDS Agent 사이의 UDP는 Linux 내부 IP를 사용한다.
 이 주소는 실행 시 자동으로 구한다. 별도의 `GZ_RELAY` 설정은 하지 않는다.
 
+ROS의 `/clock`은 영상과 별도의 `clock_bridge` 프로세스가 전달한다.
+카메라·CameraInfo·시뮬 위치는 depth 1, best-effort로 발행해 최신 상태를
+사용하고, 느린 영상 구독자가 시뮬 시계 전달을 막지 않게 한다.
+`enable_gazebo_viz:=false`이면 Gazebo로 되돌려 보내는 디버그 영상 브리지도
+끄며, ROS HUD와 녹화는 유지한다. 비행 로그에는 `/clock`과 제어 상태의
+`ros_time_ns`를 함께 기록해 촬영 시각과 수신 지연을 비교할 수 있다.
+SITL 실행 스크립트는 해당 인스턴스의 `UXRCE_DDS_SYNCT=0`으로 설정한다.
+PX4 HRT는 Gazebo 시계를 이미 따르므로, `sim.yaml`의
+`control.target_estimation.px4_sample_clock: ros`로 촬영 시각과 같은 시간축의
+샘플을 그대로 사용한다. Agent의 벽시계로 변환했다가 다시 시뮬 시각으로
+환산하면 시뮬 속도가 변할 때 동기화가 풀려 관측이 쌓일 수 있다.
+PX4를 수동 실행할 때도 이 두 설정을 함께 적용해야 한다.
+실기체 프로필은 기본 `system` 처리를 사용하며 이 SITL 설정을 적용하지 않는다.
+
 첫 기체 위치는 `1.0,0,0.3`, 타겟은 `1.5,0,0`이다. 초기 높이 0.3m는 패드와 기체의 충돌 형상이 겹치는 것을 피한다. 기존 좁은 화각 안에
 타겟이 들어오는 곳에서 이륙하도록 하며, 카메라·검출·제어 설정은 기존 sim.yaml을 사용한다.
 `PX4_GZ_MODEL_POSE=... ./docker/sitl/container.sh run`으로 기체 초기 위치를 바꿀 수 있다.

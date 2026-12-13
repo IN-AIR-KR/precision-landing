@@ -10,6 +10,7 @@ from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import SetParameter
 from pl_bringup.parameters import control_parameters
 from pl_bringup.real_vision import vision_nodes
 
@@ -38,6 +39,7 @@ def setup(context):
 def generate_launch_description():
     config = Path(get_package_share_directory('pl_bringup')) / 'config/real.yaml'
     return LaunchDescription([
+        SetParameter(name='use_sim_time', value=False),
         DeclareLaunchArgument('config', default_value=str(config)),
         DeclareLaunchArgument('domain_id', default_value='0',
                               description='ROS domain for the camera test'),

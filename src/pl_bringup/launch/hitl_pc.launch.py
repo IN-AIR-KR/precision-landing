@@ -12,7 +12,7 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 
 
 def setup(context):
@@ -57,6 +57,7 @@ def setup(context):
                          condition=IfCondition(LaunchConfiguration('gui')))
     flight = ExecuteProcess(cmd=gz_command(str(binary), '-d', str(px4/'build/px4_sitl_default/etc'), '-w', str(runtime)),
         additional_env=dict(env, PX4_GZ_STANDALONE='1', PX4_SYS_AUTOSTART='4014',
+                            PX4_PARAM_UXRCE_DDS_SYNCT='0',
                             PX4_SIM_MODEL='gz_x500_mono_cam_down', PX4_GZ_WORLD=world, GZ_IP='127.0.0.1'), output='screen')
     agent = ExecuteProcess(cmd=['MicroXRCEAgent', 'udp4', '-p', str(config['px4']['udp']['port'])], output='screen')
     camera = IncludeLaunchDescription(PythonLaunchDescriptionSource(str(
@@ -83,6 +84,7 @@ def setup(context):
 def generate_launch_description():
     root = os.environ.get('PRECISION_ROOT', os.getcwd())
     return LaunchDescription([
+        SetParameter(name='use_sim_time', value=True),
         SetEnvironmentVariable('ROS_DOMAIN_ID', os.environ.get('ROS_DOMAIN_ID', '42')),
         DeclareLaunchArgument('workspace', default_value=root),
         DeclareLaunchArgument('px4_dir', default_value=os.environ.get('PX4_DIR', str(Path.home()/'PX4-Autopilot-6ea3539'))),

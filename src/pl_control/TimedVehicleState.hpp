@@ -6,6 +6,17 @@
 #include <optional>
 #include <cmath>
 #include <iterator>
+#include <limits>
+
+// With UXRCE_DDS_SYNCT=0, Gazebo SITL HRT is already ROS simulation time.
+// Preserve capture/sample timing even when wall time pauses or advances faster.
+inline std::optional<int64_t> rosSampleStamp(uint64_t sample_us, int64_t now_ns, int64_t history_ns)
+{
+    if (!sample_us || sample_us > static_cast<uint64_t>(INT64_MAX / 1000)) return {};
+    const int64_t stamp_ns = static_cast<int64_t>(sample_us) * 1000;
+    if (stamp_ns < now_ns-history_ns || stamp_ns > now_ns+200'000'000LL) return {};
+    return stamp_ns;
+}
 
 // Map Agent/system-clock sample stamps to the camera/ROS clock. In simulation
 // these are different epochs and may advance at different rates. Never use a

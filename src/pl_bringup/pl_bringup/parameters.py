@@ -5,6 +5,9 @@ def control_parameters(control):
     tracking = control['horizontal_tracking']
     target = control['target_estimation']
     extrinsic = control['camera_extrinsic']
+    sample_clock = target.get('px4_sample_clock', 'system')
+    if sample_clock not in ('system', 'ros'):
+        raise ValueError('control.target_estimation.px4_sample_clock must be system or ros')
     if extrinsic['position'] is None or extrinsic['rotation'] is None:
         raise RuntimeError('Set control.camera_extrinsic.position and rotation in the bringup YAML.')
 
@@ -23,6 +26,7 @@ def control_parameters(control):
         'target_pos_noise': target['position_noise_m'],
         'target_history_s': float(target.get('history_s', 2.0)),
         'target_delayed_update': target.get('delayed_update', True),
+        'px4_sample_clock': sample_clock,
         'camera_position_body': [float(value) for value in extrinsic['position']],
         'camera_orientation_body': [float(value) for value in extrinsic['rotation']],
     }

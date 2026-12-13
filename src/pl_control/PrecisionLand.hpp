@@ -123,6 +123,7 @@ private:
 	int64_t _activation_stamp_ns = 0;
 	int64_t _history_ns = 2'000'000'000LL;
 	bool _param_target_delayed_update = true;
+	bool _px4_samples_use_ros_clock = false;
 	uint64_t _accepted_observations = 0, _dropped_observations = 0;
 
 	ArucoTag _tag;

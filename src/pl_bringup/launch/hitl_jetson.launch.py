@@ -8,7 +8,7 @@ from launch.actions import DeclareLaunchArgument, EmitEvent, OpaqueFunction, Reg
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from pl_bringup.parameters import control_parameters
 from pl_bringup.recording import recorder, recording_arguments
 
@@ -39,6 +39,7 @@ def setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        SetParameter(name='use_sim_time', value=True),
         *recording_arguments(),
         SetEnvironmentVariable('ROS_DOMAIN_ID', os.environ.get('ROS_DOMAIN_ID', '42')),
         DeclareLaunchArgument('config', default_value=str(Path(get_package_share_directory('pl_bringup'))/'config/sim.yaml')),

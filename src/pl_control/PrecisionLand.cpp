@@ -61,7 +61,8 @@ PrecisionLand::PrecisionLand(rclcpp::Node& node)
     _monitor_timer = _node.create_wall_timer(std::chrono::milliseconds(100), [this]() {
         if (!_monitor_pub->get_subscription_count()) { return; }
         std_msgs::msg::String message;
-        message.data = "{\"state\":\"" + stateName(_state) + "\",\"active\":" +
+        message.data = "{\"ros_time_ns\":" + std::to_string(_node.now().nanoseconds()) +
+            ",\"state\":\"" + stateName(_state) + "\",\"active\":" +
             (isActive() ? "true" : "false") + ",\"target_lost\":" +
             (checkTargetTimeout() ? "true" : "false") + ",\"mode_id\":" + std::to_string(id()) + ",\"kf_target_frd_m\":";
         if (isActive() && _used_target_frd) {
@@ -71,7 +72,9 @@ PrecisionLand::PrecisionLand(rclcpp::Node& node)
         } else {
             message.data += "null";
         }
-        message.data += ",\"estimator\":\"" + std::string(_param_target_delayed_update ? "delayed_kf" : "capture_time_kf") +
+        message.data += ",\"px4_sample_clock\":\"" + std::string(_px4_samples_use_ros_clock ? "ros" : "system") +
+            "\",\"clock_ready\":" + (_vehicle_history.receivedThrough(_node.now().nanoseconds()-kDetectionMaxGapNs) ? "true" : "false") +
+            ",\"estimator\":\"" + std::string(_param_target_delayed_update ? "delayed_kf" : "capture_time_kf") +
             "\",\"accepted_observations\":" + std::to_string(_accepted_observations) +
             ",\"dropped_observations\":" + std::to_string(_dropped_observations) +
             ",\"pending_observations\":" + std::to_string(_pending_observations.size()) + ",\"kf_velocity_ned_mps\":";
@@ -126,6 +129,9 @@ void PrecisionLand::setupStartService()
                 reply(false, "Vehicle must already be armed and airborne"); return;
             }
             if (_status.nav_state == id() && isActive()) { reply(true, "Already active"); return; }
+            if (!_vehicle_history.receivedThrough(_node.now().nanoseconds()-kDetectionMaxGapNs)) {
+                reply(false, "PX4 sample timestamps do not match the ROS clock, or telemetry is stale"); return;
+            }
             _start_requests.push_back(header);
             if (_start_requests.size() > 1) { return; }
             Command command{};
@@ -198,6 +204,12 @@ void PrecisionLand::loadParameters()
 	_history_ns = static_cast<int64_t>(std::llround(history_s * 1e9));
 	_vehicle_history.setDuration(_history_ns);
 	_param_target_delayed_update = _node.declare_parameter<bool>("target_delayed_update", true);
+	const auto sample_clock = _node.declare_parameter<std::string>("px4_sample_clock", "system");
+	if (sample_clock != "system" && sample_clock != "ros")
+		throw std::invalid_argument("px4_sample_clock must be system or ros");
+	_px4_samples_use_ros_clock = sample_clock == "ros";
+	if (_px4_samples_use_ros_clock && !_node.get_parameter("use_sim_time").as_bool())
+		throw std::invalid_argument("px4_sample_clock=ros requires use_sim_time and UXRCE_DDS_SYNCT=0");
 	_target_filter.configure(_param_target_accel_noise, _param_target_pos_noise, _history_ns, _param_target_delayed_update);
 
 	RCLCPP_INFO(_node.get_logger(), "descent_vel: %f", _param_descent_vel);
@@ -220,6 +232,9 @@ void PrecisionLand::recordClock()
 
 std::optional<int64_t> PrecisionLand::sampleStamp(uint64_t timestamp_us)
 {
+    if (_px4_samples_use_ros_clock) {
+        return rosSampleStamp(timestamp_us, _node.now().nanoseconds(), _history_ns);
+    }
     if (!timestamp_us || timestamp_us > static_cast<uint64_t>(INT64_MAX / 1000)) return {};
     const int64_t stamp_ns = static_cast<int64_t>(timestamp_us) * 1000;
     if (!_node.get_clock()->ros_time_is_active()) {

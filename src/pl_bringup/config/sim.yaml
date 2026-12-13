@@ -6,7 +6,7 @@ detection:
   small_marker_size: 0.1 # Concentric, same orientation as the outer marker.
   blend_duration_s: 0.5
   small_marker_confirm_s: 0.3
-  debug_fps: 60.0  # Keep each frame from the 30 Hz camera available to the HUD.
+  debug_fps: 60.0 # Keep each frame from the 30 Hz camera available to the HUD.
   debug_max_width: 640
   jpeg_quality: 80
 control:
@@ -23,6 +23,7 @@ control:
     velocity_d_gain: 0.7
     max_speed_mps: 10.0
   target_estimation:
+    px4_sample_clock: ros # scripts/run.sh disables Agent wall-clock timestamp conversion in SITL.
     delayed_update: true # false: capture-time geometry with ordinary current-time KF correction.
     history_s: 2.0 # Pose interpolation and delayed-measurement replay window.
     timeout_s: 5.0

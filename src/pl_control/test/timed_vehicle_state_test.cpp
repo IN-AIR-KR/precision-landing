@@ -4,6 +4,17 @@
 
 constexpr int64_t ms = 1'000'000;
 
+TEST(SimulationSampleClock, PreservesCommonEpochAndRejectsWrongEpochOrStaleSamples)
+{
+    // Variable real-time factor and pauses must not remap this capture time.
+    EXPECT_EQ(rosSampleStamp(12'345'000,12'400*ms,2'000*ms).value(),12'345*ms);
+    EXPECT_EQ(rosSampleStamp(12'345'000,12'345*ms,2'000*ms).value(),12'345*ms);
+    EXPECT_FALSE(rosSampleStamp(1'700'000'000'000'000,12'400*ms,2'000*ms));
+    EXPECT_FALSE(rosSampleStamp(10'000'000,12'400*ms,2'000*ms));
+    EXPECT_FALSE(rosSampleStamp(12'700'000,12'400*ms,2'000*ms));
+    EXPECT_FALSE(rosSampleStamp(0,12'400*ms,2'000*ms));
+}
+
 TEST(SampleClock, MapsEpochAndVariableSimulationRateWithoutExtrapolation)
 {
     SampleClock clock;
