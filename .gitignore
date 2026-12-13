@@ -13,3 +13,5 @@ __pycache__/
 .DS_Store
 
 /scripts/camera_calibration/imx708*_samples/
+
+/scripts/camera_calibration/imx477*_samples/

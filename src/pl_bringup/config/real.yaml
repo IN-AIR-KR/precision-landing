@@ -1,19 +1,18 @@
 camera:
-  autofocus_mode: once # Automatically focus at startup, then hold during flight.
-  focus_i2c_bus: 9 # CAM1 IMX708 DW9817 lens motor.
+  autofocus_mode: "off" # IMX477 HQ camera uses a manually focused lens.
   sensor_mode: 1
-  width: 1536
-  height: 864
+  width: 1920
+  height: 1080
   fps: 60.0
   output_width: 640
   output_height: 360
   calibration:
-    image_width: 1536
-    image_height: 864
+    image_width: 1920
+    image_height: 1080
     camera_matrix:
-      data: [1722.1254727553342, 0.0, 777.0401534625447, 0.0, 1725.6092277158423, 445.24568830173376, 0.0, 0.0, 1.0]
+      data: [947.8137019514783, 0.0, 964.1696147771685, 0.0, 963.4462696006736, 531.4239241029453, 0.0, 0.0, 1.0]
     distortion_coefficients:
-      data: [-0.02273058199375585, 0.36348330313082333, 0.0015919557035609802, 0.0027426564643056477, -0.8841877125217799]
+      data: [-0.24902254844843963, 0.0009345936530757186, -0.0019776385250564288, 0.0014081823597665618, 0.016609997597070714]
 detection:
   aruco_id: 35
   dictionary: 14 # DICT_7X7_250
@@ -34,9 +33,9 @@ control:
   approach:
     descent_speed_mps: 0.6
   horizontal_tracking:
-    velocity_p_gain: 1.4
+    velocity_p_gain: 0.6
     velocity_i_gain: 0.0
-    velocity_d_gain: 0.9
+    velocity_d_gain: 0.7
     max_speed_mps: 10.0
   target_estimation:
     px4_sample_clock: system # PX4 UXRCE_DDS_SYNCT=1; Agent runs on this Jetson.
@@ -47,9 +46,9 @@ control:
     position_noise_m: 0.1
   camera_extrinsic:
     # Optical frame -> body FRD. Positive z points down.
-    # 기체 중심에서 아래로 10 cm. 기존 장착에서 기체 위쪽 기준 시계 방향 90도 회전.
+    # FC 기준 아래로 15 cm. 하방 카메라 yaw +90도: 영상 위쪽이 기체 오른쪽.
     # 긴 영상 가로축이 기체 전후 방향, 영상 위쪽은 기체 오른쪽을 향함.
-    position: [0.0, 0.0, 0.10] # [x, y, z] in meters
+    position: [0.0, 0.0, 0.15] # [x, y, z] in meters
     rotation: [0.0, 0.0, 0.0, 1.0] # [w, x, y, z], optical -> body FRD
 px4:
   domain_id: 0 # Match PX4 UXRCE_DDS_DOM_ID.
