@@ -16,8 +16,8 @@ from generate_nested_marker import marker_image
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'aruco_DICT_7X7_250_ID35_900mm_ID228_100mm'
-SIZE = 1100.0  # mm, including the 100 mm quiet zone on every side.
-COLS, ROWS = 5, 3
+SIZE = 950.0  # mm: 900 mm marker plus a 25 mm white margin on each side.
+COLS, ROWS = 4, 3
 BLEED = 5.0  # Each tile extends 5 mm past its assembly boundary.
 
 
@@ -35,14 +35,23 @@ def draw_marker(pdf, cells):
 def main():
     output = ROOT / 'docs/print'
     output.mkdir(parents=True, exist_ok=True)
-    image = marker_image()
+    # Trim only the outer quiet zone; preserve the simulation marker pixels.
+    image = np.pad(marker_image()[180:-180, 180:-180], 45, constant_values=255)
     Image.fromarray(image).save(output / f'{NAME}.png', dpi=(image.shape[0] * 25.4 / SIZE,) * 2)
-    # The 180 px small marker has 9 cells. The smallest cell is 20 px.
-    cells = image[10::20, 10::20]
-    assert np.array_equal(np.repeat(np.repeat(cells, 20, axis=0), 20, axis=1), image)
-    path = output / f'{NAME}_15xA3.pdf'
+    # 5 px divides both the 45 px margin and the 20 px inner-marker cells.
+    cells = image[2::5, 2::5]
+    assert np.array_equal(np.repeat(np.repeat(cells, 5, axis=0), 5, axis=1), image)
+    # A single actual-size sheet for a print shop / large-format printer.
+    original = output / f'{NAME}_full_size.pdf'
+    pdf = canvas.Canvas(str(original), pagesize=(SIZE * mm, SIZE * mm), pageCompression=1)
+    pdf.setTitle('Dual ArUco - ID35 900 mm / ID228 100 mm - Actual size')
+    pdf.setAuthor('precision-landing')
+    draw_marker(pdf, cells)
+    pdf.showPage()
+    pdf.save()
+    path = output / f'{NAME}_{COLS * ROWS}xA3.pdf'
     pdf = canvas.Canvas(str(path), pagesize=A3, pageCompression=1)
-    pdf.setTitle('Dual ArUco - ID35 900 mm / ID228 100 mm - 15 A3 tiles')
+    pdf.setTitle(f'Dual ArUco - ID35 900 mm / ID228 100 mm - {COLS * ROWS} A3 tiles')
     pdf.setAuthor('precision-landing')
     width, height = (value / mm for value in A3)
     tile_w, tile_h = SIZE / COLS, SIZE / ROWS
@@ -52,7 +61,7 @@ def main():
             number = row * COLS + col + 1
             pdf.setFont('Helvetica-Bold', 10)
             pdf.drawString(10 * mm, (height - 11) * mm,
-                           f'DUAL ARUCO | ROW {row+1}/3  COL {col+1}/5 | PAGE {number}/15')
+                           f'DUAL ARUCO | ROW {row+1}/{ROWS}  COL {col+1}/{COLS} | PAGE {number}/{COLS * ROWS}')
             pdf.setFont('Helvetica', 8)
             pdf.drawString(10 * mm, (height - 16) * mm,
                            'A3 portrait | 100% / Actual Size | Disable Fit / Shrink')
@@ -76,8 +85,8 @@ def main():
                     pdf.line((x + sign_x * 6) * mm, y * mm,
                              (x + sign_x * 9) * mm, y * mm)
             pdf.setFont('Helvetica', 8)
-            pdf.drawString(10 * mm, 11 * mm, 'Assembly: 5 columns x 3 rows | Shared overlap: 10 mm')
-            pdf.drawString(10 * mm, 6 * mm, 'Final: 1100 x 1100 mm | Outer ID35: 900 mm | Inner ID228: 100 mm')
+            pdf.drawString(10 * mm, 11 * mm, f'Assembly: {COLS} columns x {ROWS} rows | Shared overlap: 10 mm')
+            pdf.drawString(10 * mm, 6 * mm, 'Final: 950 x 950 mm | Outer ID35: 900 mm | Inner ID228: 100 mm')
             # Independent scale check outside the marker area.
             x, y = (width - 60) * mm, 15 * mm
             pdf.line(x, y, x + 50 * mm, y)
@@ -88,6 +97,7 @@ def main():
             pdf.showPage()
     pdf.save()
     print(output / f'{NAME}.png')
+    print(original)
     print(path)
 
 
