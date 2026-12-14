@@ -8,6 +8,25 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class StarexGeometryTest(unittest.TestCase):
+    def test_landing_plate_fits_cabin_and_marker_fits_plate(self):
+        link = ET.parse(ROOT/'simulation/gz/models/starex_moving_target/model.sdf').find('model/link')
+
+        def bounds(element, geometry):
+            center = list(map(float, element.findtext('pose').split()))[:2]
+            size = list(map(float, element.findtext(geometry).split()))[:2]
+            return [(c-s/2, c+s/2) for c, s in zip(center, size)]
+
+        cabin = bounds(link.find("visual[@name='cabin_visual']"), 'geometry/box/size')
+        plate = bounds(link.find("visual[@name='roof_visual']"), 'geometry/box/size')
+        contact = bounds(link.find("collision[@name='roof_collision']"), 'geometry/box/size')
+        marker = bounds(link.find("visual[@name='aruco_tag_visual']"), 'geometry/plane/size')
+        self.assertEqual(plate, contact)
+        for (c0, c1), (p0, p1), (m0, m1) in zip(cabin, plate, marker):
+            self.assertGreaterEqual(p0-c0, .1-1e-9)
+            self.assertGreaterEqual(c1-p1, .1-1e-9)
+            self.assertGreater(m0, p0)
+            self.assertLess(m1, p1)
+
     def test_roof_contact_and_ground_truth_use_same_height(self):
         link = ET.parse(ROOT/'simulation/gz/models/starex_moving_target/model.sdf').find('model/link')
         roof = link.find("collision[@name='roof_collision']")

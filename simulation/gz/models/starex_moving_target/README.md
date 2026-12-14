@@ -3,7 +3,8 @@
 Primitive shapes approximate a normal-roof Grand Starex: 5.15 m long,
 1.92 m wide, roof top 1.925 m above the ground. These are nominal exterior
 dimensions, not a surveyed mesh. The flat roof landing surface is an assumed
-3.0 x 1.5 m rectangle centered on the marker. Real roof curvature, rails,
+2.4 x 1.5 m rectangle centered on the marker, fully inside the cabin roof
+footprint (at least 0.1 m clearance to every edge). Real roof curvature, rails,
 suspension, wheel rotation and aerodynamic interaction are not modeled.
 
 The 0.9 m ID35 / 0.1 m ID228 marker lies at model-local z=1.928 m.
