@@ -171,9 +171,21 @@ void PrecisionLand::loadParameters()
 	_camera_transform = cameraExtrinsics(camera_position, camera_orientation);
 
 	_node.declare_parameter<float>("descent_vel", 1.0);
-	_node.declare_parameter<float>("vel_p_gain", 1.5);
-	_node.declare_parameter<float>("vel_i_gain", 0.0);
-	_node.declare_parameter<float>("vel_d_gain", 0.0);
+	// Legacy common gains remain defaults for older launch/config files.
+	const float common_p = _node.declare_parameter<float>("vel_p_gain", 1.5);
+	const float common_i = _node.declare_parameter<float>("vel_i_gain", 0.0);
+	const float common_d = _node.declare_parameter<float>("vel_d_gain", 0.0);
+	for (int axis = 0; axis < 2; ++axis) {
+		const std::string prefix = axis == 0 ? "pitch_" : "roll_";
+		_param_vel_p_gain(axis) = _node.declare_parameter<float>(prefix + "vel_p_gain", common_p);
+		_param_vel_i_gain(axis) = _node.declare_parameter<float>(prefix + "vel_i_gain", common_i);
+		_param_vel_d_gain(axis) = _node.declare_parameter<float>(prefix + "vel_d_gain", common_d);
+	}
+	if (!_param_vel_p_gain.allFinite() || !_param_vel_i_gain.allFinite() || !_param_vel_d_gain.allFinite() ||
+	    (_param_vel_p_gain.array() < 0).any() || (_param_vel_i_gain.array() < 0).any() ||
+	    (_param_vel_d_gain.array() < 0).any()) {
+		throw std::invalid_argument("Horizontal PID gains must be finite and nonnegative");
+	}
 	_node.declare_parameter<float>("max_velocity", 3.0);
 	_node.declare_parameter<float>("target_timeout", 3.0);
 	_node.declare_parameter<float>("delta_position", 0.25);
@@ -189,9 +201,6 @@ void PrecisionLand::loadParameters()
 	_node.declare_parameter<float>("target_pos_noise", 0.1);
 
 	_node.get_parameter("descent_vel", _param_descent_vel);
-	_node.get_parameter("vel_p_gain", _param_vel_p_gain);
-	_node.get_parameter("vel_i_gain", _param_vel_i_gain);
-	_node.get_parameter("vel_d_gain", _param_vel_d_gain);
 	_node.get_parameter("max_velocity", _param_max_velocity);
 	_node.get_parameter("target_timeout", _param_target_timeout);
 	_node.get_parameter("delta_position", _param_delta_position);
@@ -213,7 +222,9 @@ void PrecisionLand::loadParameters()
 	_target_filter.configure(_param_target_accel_noise, _param_target_pos_noise, _history_ns, _param_target_delayed_update);
 
 	RCLCPP_INFO(_node.get_logger(), "descent_vel: %f", _param_descent_vel);
-	RCLCPP_INFO(_node.get_logger(), "vel_i_gain: %f, vel_d_gain: %f", _param_vel_i_gain, _param_vel_d_gain);
+	RCLCPP_INFO(_node.get_logger(), "Pitch PID: %.3f %.3f %.3f; Roll PID: %.3f %.3f %.3f",
+		_param_vel_p_gain.x(), _param_vel_i_gain.x(), _param_vel_d_gain.x(),
+		_param_vel_p_gain.y(), _param_vel_i_gain.y(), _param_vel_d_gain.y());
 }
 
 void PrecisionLand::vehicleLandDetectedCallback(const px4_msgs::msg::VehicleLandDetected::SharedPtr msg)
@@ -521,26 +532,30 @@ Eigen::Vector2f PrecisionLand::calculateVelocitySetpointXY(float dt_s)
 	const Eigen::Vector2f position_error = relative_ned.head<2>().cast<float>();
 	// Record the exact KF sample used by the XY controller in the same frame as the HUD.
 	const Eigen::Quaterniond attitude = _vehicle_attitude->attitude().cast<double>();
-	if (relative_ned.allFinite() && attitude.coeffs().allFinite() && attitude.squaredNorm() > 1e-12) {
+	if (!attitude.coeffs().allFinite() || attitude.squaredNorm() <= 1e-12) {
+		return Eigen::Vector2f::Zero();
+	}
+	if (relative_ned.allFinite()) {
 		_used_target_frd = attitude.normalized().conjugate() * relative_ned;
 	}
 	const Eigen::Vector2f target_velocity = _target_velocity.head<2>().cast<float>();
-	const Eigen::Vector2f p_term = _param_vel_p_gain * position_error;
+	const float yaw = px4_ros2::quaternionToYaw(attitude.normalized().cast<float>());
+	const Eigen::Vector2f p_term = applyHorizontalGains(position_error, yaw, _param_vel_p_gain);
 
 	// Relative velocity is the derivative of relative position error.
 	Eigen::Vector2f d_term = Eigen::Vector2f::Zero();
-	if (_param_vel_d_gain != 0.0f) {
+	if ((_param_vel_d_gain.array() != 0.0f).any()) {
 		const Eigen::Vector2f vehicle_velocity = _vehicle_local_position->velocityNed().head<2>();
 		const Eigen::Vector2f velocity_error = target_velocity - vehicle_velocity;
 		if (velocity_error.allFinite()) {
-			d_term = _param_vel_d_gain * velocity_error;
+			d_term = applyHorizontalGains(velocity_error, yaw, _param_vel_d_gain);
 		}
 	}
 
 	const Eigen::Vector2f pd_with_feedforward = target_velocity + p_term + d_term;
 	const float limit = _param_max_velocity;
-	if (std::isfinite(dt_s) && dt_s > 0.0f && _param_vel_i_gain != 0.0f) {
-		const Eigen::Vector2f integral_step = _param_vel_i_gain * position_error * dt_s;
+	if (std::isfinite(dt_s) && dt_s > 0.0f && (_param_vel_i_gain.array() != 0.0f).any()) {
+		const Eigen::Vector2f integral_step = applyHorizontalGains(position_error, yaw, _param_vel_i_gain) * dt_s;
 		for (int axis = 0; axis < 2; ++axis) {
 			const float candidate = std::clamp(
 				_xy_integral_velocity(axis) + integral_step(axis), -limit, limit);
@@ -553,6 +568,7 @@ Eigen::Vector2f PrecisionLand::calculateVelocitySetpointXY(float dt_s)
 		}
 	}
 
+	// Store the integral in NED so yaw changes preserve its physical direction.
 	const Eigen::Vector2f i_term = _xy_integral_velocity;
 	const Eigen::Vector2f command = pd_with_feedforward + i_term;
 	return command.cwiseMax(-limit).cwiseMin(limit);

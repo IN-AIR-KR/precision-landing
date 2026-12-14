@@ -23,6 +23,7 @@
 #include <geometry_msgs/msg/quaternion.hpp>
 #include <vector>
 #include "ContinuousCondition.hpp"
+#include "HorizontalGains.hpp"
 #include "TimedVehicleState.hpp"
 #include "DelayedTargetFilter.hpp"
 
@@ -144,9 +145,9 @@ private:
 
 	// Parameters
 	float _param_descent_vel = {};
-	float _param_vel_p_gain = {};
-	float _param_vel_i_gain = {};
-	float _param_vel_d_gain = {};
+	Eigen::Vector2f _param_vel_p_gain = Eigen::Vector2f::Zero();
+	Eigen::Vector2f _param_vel_i_gain = Eigen::Vector2f::Zero();
+	Eigen::Vector2f _param_vel_d_gain = Eigen::Vector2f::Zero();
 	float _param_max_velocity = {};
 	float _param_target_timeout = {};
 	float _param_delta_position = {};

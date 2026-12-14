@@ -18,9 +18,14 @@ control:
   approach:
     descent_speed_mps: 0.7
   horizontal_tracking:
-    velocity_p_gain: 0.6
-    velocity_i_gain: 0.0
-    velocity_d_gain: 0.7
+    pitch: # Body forward/backward horizontal tracking.
+      p_gain: 0.6
+      i_gain: 0.0
+      d_gain: 0.7
+    roll: # Body right/left horizontal tracking.
+      p_gain: 0.3
+      i_gain: 0.0
+      d_gain: 0.35
     max_speed_mps: 10.0
   target_estimation:
     px4_sample_clock: ros # scripts/run.sh disables Agent wall-clock timestamp conversion in SITL.

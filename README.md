@@ -187,6 +187,11 @@ H=[I\;0],\quad R=\sigma_p^2 I,\quad K=P^-H^T(HP^-H^T+R)^{-1}
 - 위치 오차: $`\mathbf{e}_{xy}=\hat{\mathbf{p}}_{target,xy}-\mathbf{p}_{vehicle,xy}`$.
 - **타겟 속도 feedforward + PID 보정**, 축별 속도 제한:
 
+피치(기체 전후방)와 롤(기체 좌우방)의 게인을 분리한다. 아래 식의
+$`K_j=R(\psi)\operatorname{diag}(k_{j,pitch},k_{j,roll})R(\psi)^T`$
+($`j\in\{p,i,d\}`$)는 현재 yaw에 맞춰 수평 기체축 게인을 NED에 적용한 행렬이다.
+PX4 내부 자세 PID와는 별도의 수평 위치→속도 제어기다.
+
 ```math
 \mathbf{u}_{I,k}=\mathbf{u}_{I,k-1}+K_i\mathbf{e}_{xy,k}\Delta t_k
 ```
@@ -198,8 +203,8 @@ H=[I\;0],\quad R=\sigma_p^2 I,\quad K=P^-H^T(HP^-H^T+R)^{-1}
 ```
 
 - 적분 출력과 최종 속도 명령을 축별로 제한한다. 출력 포화를 키우는 방향의 적분은 보류하고, 포화를 줄이는 방향의 적분은 허용한다.
-- 프로필의 `velocity_i_gain` 단위는 s⁻², `velocity_d_gain`은 무차원이다. 둘 다 기본값은 0이다.
-- 기본 설정: $`K_p=1.7`$, $`v_{max}=10\;\mathrm{m/s}`$, 하강 속도 $`v_z=+0.6\;\mathrm{m/s}`$.
+- 프로필의 `control.horizontal_tracking.pitch` / `.roll`에서 `p_gain`(s⁻¹), `i_gain`(s⁻²), `d_gain`(무차원)을 설정한다.
+- 현재 두 프로필 모두 피치 P/I/D=`0.6/0/0.7`, 롤 P/I/D=`0.3/0/0.35`, $`v_{max}=10\;\mathrm{m/s}`$다. 하강 속도는 실기체 `0.6`, 시뮬 `0.7 m/s`다.
 - `ALIGN`: XY 속도 + 진입 시 Z 위치 유지. `APPROACH`: XYZ 속도 + 마커 yaw.
 - 하강 진입 판정(3차원 norm, 목표 Z는 유지 고도):
 

@@ -4,6 +4,11 @@ def control_parameters(control):
     approach = control['approach']
     tracking = control['horizontal_tracking']
     target = control['target_estimation']
+    legacy = dict(p_gain=tracking.get('velocity_p_gain', 1.5),
+                  i_gain=tracking.get('velocity_i_gain', 0.0),
+                  d_gain=tracking.get('velocity_d_gain', 0.0))
+    gains = {axis + '_vel_' + term: float(tracking.get(axis, legacy)[term])
+             for axis in ('pitch', 'roll') for term in ('p_gain', 'i_gain', 'd_gain')}
     extrinsic = control['camera_extrinsic']
     sample_clock = target.get('px4_sample_clock', 'system')
     if sample_clock not in ('system', 'ros'):
@@ -17,9 +22,7 @@ def control_parameters(control):
         'align_stable_duration_s': float(align.get('stable_duration_s', 0.8)),
         'align_max_tilt_deg': float(align.get('max_tilt_deg', 15.0)),
         'descent_vel': approach['descent_speed_mps'],
-        'vel_p_gain': tracking['velocity_p_gain'],
-        'vel_i_gain': tracking['velocity_i_gain'],
-        'vel_d_gain': float(tracking.get('velocity_d_gain', 0.0)),
+        **gains,
         'max_velocity': tracking['max_speed_mps'],
         'target_timeout': target['timeout_s'],
         'target_accel_noise': target['acceleration_noise_mps2'],

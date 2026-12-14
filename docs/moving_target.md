@@ -74,7 +74,7 @@ Gazebo와 PX4를 별도로 실행할 때는 [README의 스택 분리 실행](../
 실기체 `real.yaml`도 같은 회전이므로 실제 카메라를 기체 위에서 볼 때 기존 방향에서
 시계 방향 90도 돌린 장착에 대응합니다. 카메라 위치와 내부 보정값은 유지합니다.
 
-- 수평 추종 게인은 `src/pl_bringup/config/sim.yaml`의 `control.horizontal_tracking`에서 설정합니다.
+- 수평 추종 게인은 실기체 `real.yaml`과 시뮬 `sim.yaml`의 `control.horizontal_tracking.pitch` / `.roll`에서 각각 `p_gain`, `i_gain`, `d_gain`으로 설정합니다. 기체 전후방은 pitch, 좌우방은 roll이며, 현재 yaw로 NED 오차를 수평 기체축에 투영해 게인을 적용한 뒤 NED 속도 명령으로 복원합니다. PX4 내부 자세 제어기 게인이 아닙니다. I항은 dt와 기존 anti-windup을 유지하며, 적분 상태는 NED에 보관해 yaw 변화만으로 명령 방향이 돌아가지 않게 합니다.
 - ALIGN에서는 위치 오차와 타겟 대비 상대 속도 허용값, 총 기울기 `max_tilt_deg: 15.0`을
   `stable_duration_s: 0.8` 동안 연속 만족해야 하강합니다. 조건 이탈, 모드 재진입,
   0.2초 초과 제어 콜백 공백 시 안정 시간은 초기화됩니다. 설정은 `control.align`에 둡니다.
